@@ -1,0 +1,128 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "insecure-dev-key-change-me")
+
+DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() in ("true", "1", "yes")
+
+ALLOWED_HOSTS = ["*"]
+
+INSTALLED_APPS = [
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "rest_framework",
+    "apps.core",
+    "apps.notes",
+    "apps.graph",
+    "apps.vector",
+    "apps.llm",
+    "apps.retrieval",
+    "apps.api",
+    "apps.jobs",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+
+ROOT_URLCONF = "kb_project.urls"
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ],
+        },
+    },
+]
+
+WSGI_APPLICATION = "kb_project.wsgi.application"
+
+# Database — SQLite for local-first MVP
+_sqlite_path = os.environ.get("KB_SQLITE_PATH", str(BASE_DIR / "workspace" / "cache" / "kb.db"))
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": _sqlite_path,
+    }
+}
+
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Static files
+STATIC_URL = "static/"
+
+# REST Framework
+REST_FRAMEWORK = {
+    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
+    "PAGE_SIZE": 20,
+    "DEFAULT_RENDERER_CLASSES": [
+        "rest_framework.renderers.JSONRenderer",
+    ],
+}
+
+# Knowledge Base configuration
+KB_CONFIG = {
+    "workspace_path": os.environ.get("KB_WORKSPACE", str(BASE_DIR / "workspace")),
+    "neo4j_uri": os.environ.get("KB_NEO4J_URI", "bolt://localhost:7687"),
+    "neo4j_username": os.environ.get("KB_NEO4J_USERNAME", "neo4j"),
+    "neo4j_password": os.environ.get("KB_NEO4J_PASSWORD", "please-change-me"),
+    "qdrant_url": os.environ.get("KB_QDRANT_URL", "http://localhost:6333"),
+    "llm_base_url": os.environ.get("KB_LLM_BASE_URL", "http://localhost:8000/v1"),
+    "llm_model": os.environ.get("KB_LLM_MODEL", "gpt-oss-20b"),
+    "embedding_model": os.environ.get("KB_EMBEDDING_MODEL", "BAAI/bge-m3"),
+    "embedding_device": os.environ.get("KB_EMBEDDING_DEVICE", "cpu"),
+    "default_top_k": int(os.environ.get("KB_DEFAULT_TOP_K", "8")),
+    "enable_text2cypher": os.environ.get("KB_ENABLE_TEXT2CYPHER", "false").lower() == "true",
+}
+
+# Logging
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "verbose": {
+            "format": "[{asctime}] {levelname} {name}: {message}",
+            "style": "{",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "verbose",
+        },
+    },
+    "loggers": {
+        "apps": {
+            "handlers": ["console"],
+            "level": "DEBUG" if DEBUG else "INFO",
+            "propagate": False,
+        },
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": "WARNING",
+    },
+}

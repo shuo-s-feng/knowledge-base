@@ -1,0 +1,49 @@
+from dataclasses import dataclass, field
+from pathlib import Path
+
+_kb_config_instance = None
+
+
+@dataclass(frozen=True)
+class KBConfig:
+    workspace_path: Path = field(default_factory=lambda: Path("./workspace"))
+    neo4j_uri: str = "bolt://localhost:7687"
+    neo4j_username: str = "neo4j"
+    neo4j_password: str = "please-change-me"
+    qdrant_url: str = "http://localhost:6333"
+    llm_base_url: str = "http://localhost:8000/v1"
+    llm_model: str = "gpt-oss-20b"
+    embedding_model: str = "BAAI/bge-m3"
+    embedding_device: str = "cpu"
+    default_top_k: int = 8
+    enable_text2cypher: bool = False
+
+
+def get_kb_config() -> KBConfig:
+    global _kb_config_instance
+    if _kb_config_instance is not None:
+        return _kb_config_instance
+
+    from django.conf import settings
+
+    raw = getattr(settings, "KB_CONFIG", {})
+    _kb_config_instance = KBConfig(
+        workspace_path=Path(raw.get("workspace_path", "./workspace")),
+        neo4j_uri=raw.get("neo4j_uri", "bolt://localhost:7687"),
+        neo4j_username=raw.get("neo4j_username", "neo4j"),
+        neo4j_password=raw.get("neo4j_password", "please-change-me"),
+        qdrant_url=raw.get("qdrant_url", "http://localhost:6333"),
+        llm_base_url=raw.get("llm_base_url", "http://localhost:8000/v1"),
+        llm_model=raw.get("llm_model", "gpt-oss-20b"),
+        embedding_model=raw.get("embedding_model", "BAAI/bge-m3"),
+        embedding_device=raw.get("embedding_device", "cpu"),
+        default_top_k=int(raw.get("default_top_k", 8)),
+        enable_text2cypher=raw.get("enable_text2cypher", False),
+    )
+    return _kb_config_instance
+
+
+def reset_kb_config():
+    """Reset the cached config instance. Useful for testing."""
+    global _kb_config_instance
+    _kb_config_instance = None
