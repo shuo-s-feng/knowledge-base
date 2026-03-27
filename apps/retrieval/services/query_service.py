@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass, field
+
+from apps.retrieval.services.semantic import RetrievalContext
+
+logger = logging.getLogger("apps.retrieval")
+
+
+@dataclass
+class QueryResponse:
+    query_id: str = ""
+    mode_used: str = ""
+    summary: str = ""
+    answer: str = ""
+    supporting_notes: list[dict] = field(default_factory=list)
+    provenance: list[dict] = field(default_factory=list)
+    conflicts: list[dict] = field(default_factory=list)
+    latency_ms: int = 0
+
+
+class QueryService:
+    """Top-level orchestrator for the query path."""
+
+    def __init__(
+        self,
+        semantic_retriever=None,
+        graph_expander=None,
+        planner=None,
+        composer=None,
+        fallback_retriever=None,
+    ):
+        self._semantic = semantic_retriever
+        self._graph_expander = graph_expander
+        self._planner = planner
+        self._composer = composer
+        self._fallback = fallback_retriever
+
+    def answer_query(
+        self,
+        query: str,
+        mode: str = "auto",
+        top_k: int = 8,
+    ) -> QueryResponse:
+        """Execute the full query pipeline."""
+        start = time.time()
+
+        # Route the query
+        if mode == "auto" and self._planner:
+            route = self._planner.choose(query, requested_mode=mode)
+        else:
+            route = mode if mode != "auto" else "semantic"
+
+        # Retrieve context
+        context = self._retrieve(query, route, top_k)
+
+        # Compose answer
+        if self._composer:
+            composed = self._composer.compose(query=query, context=context)
+        else:
+            composed = _fallback_compose(query, context)
+
+        latency_ms = int((time.time() - start) * 1000)
+
+        # Log query
+        response = QueryResponse(
+            mode_used=route,
+            summary=composed.get("summary", ""),
+            answer=composed.get("answer", ""),
+            supporting_notes=[
+                {"note_id": ref.note_id, "title": ref.title}
+                for ref in context.note_refs
+            ],
+            provenance=[
+                {"note_id": c.note_id, "chunk_id": c.chunk_id}
+                for c in context.chunks
+            ],
+            conflicts=composed.get("conflicts", []),
+            latency_ms=latency_ms,
+        )
+
+        self._log_query(query, response)
+        return response
+
+    def _retrieve(self, query: str, route: str, top_k: int) -> RetrievalContext:
+        if route == "semantic":
+            return self._search_with_fallback(query, top_k)
+        elif route == "semantic_plus_graph":
+            seed = self._search_with_fallback(query, top_k)
+            if self._graph_expander:
+                try:
+                    return self._graph_expander.expand(query, seed)
+                except Exception as e:
+                    logger.warning("Graph expansion failed, returning seed context: %s", e)
+            return seed
+        else:
+            # Fallback to semantic for unimplemented modes
+            return self._search_with_fallback(query, top_k)
+
+    def _search_with_fallback(self, query: str, top_k: int) -> RetrievalContext:
+        if self._semantic is not None:
+            try:
+                return self._semantic.search(query, top_k=top_k)
+            except Exception as e:
+                logger.warning("Primary retrieval failed, using local fallback: %s", e)
+
+        if self._fallback is not None:
+            return self._fallback.search(query, top_k=top_k)
+
+        return RetrievalContext(mode="semantic")
+
+    def _log_query(self, query: str, response: QueryResponse):
+        try:
+            from apps.jobs.models import QueryLog
+
+            log = QueryLog.objects.create(
+                query_text=query,
+                retrieval_mode=response.mode_used,
+                latency_ms=response.latency_ms,
+                result_count=len(response.provenance),
+            )
+            response.query_id = str(log.query_id)
+        except Exception as e:
+            logger.warning("Failed to log query: %s", e)
+
+
+def _fallback_compose(query: str, context: RetrievalContext) -> dict:
+    """Simple composition without LLM — just concatenate retrieved chunks."""
+    if not context.chunks:
+        return {
+            "summary": "No relevant information found.",
+            "answer": "No relevant chunks were retrieved for this query.",
+            "conflicts": [],
+        }
+
+    parts = []
+    for chunk in context.chunks:
+        ref = f"[{chunk.note_id}:{chunk.chunk_id}]"
+        parts.append(f"{chunk.text}\n— {ref}")
+
+    answer = "\n\n---\n\n".join(parts)
+    summary = f"Found {len(context.chunks)} relevant chunks from {len(context.note_refs)} notes."
+
+    return {"summary": summary, "answer": answer, "conflicts": []}

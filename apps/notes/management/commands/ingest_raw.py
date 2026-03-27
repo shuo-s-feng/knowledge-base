@@ -1,0 +1,34 @@
+from pathlib import Path
+
+from django.core.management.base import BaseCommand
+
+from apps.jobs.services.ingest_worker import ingest_raw_text
+
+
+class Command(BaseCommand):
+    help = "Ingest raw text from a file into the knowledge base"
+
+    def add_arguments(self, parser):
+        parser.add_argument("--file", required=True, help="Path to the text file to ingest")
+        parser.add_argument("--source-uri", default="", help="Source URI for provenance")
+        parser.add_argument("--source-type", default="article", help="Source type")
+        parser.add_argument("--title", default="", help="Override title")
+
+    def handle(self, *args, **options):
+        filepath = Path(options["file"])
+        if not filepath.exists():
+            self.stderr.write(self.style.ERROR(f"File not found: {filepath}"))
+            return
+
+        text = filepath.read_text(encoding="utf-8")
+
+        self.stdout.write(f"Ingesting {filepath.name} ({len(text)} chars)...")
+
+        note_ids = ingest_raw_text(
+            text=text,
+            title=options["title"],
+            source_uri=options["source_uri"],
+            source_type=options["source_type"],
+        )
+
+        self.stdout.write(self.style.SUCCESS(f"Created {len(note_ids)} note(s): {note_ids}"))
