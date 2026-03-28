@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from apps.retrieval.modes import RetrievalMode
 from apps.retrieval.services.semantic import RetrievalContext
 
 
@@ -14,5 +15,5 @@ class HybridRetriever:
         """Run semantic search then expand with graph."""
         seed = self._semantic.search(query, top_k=top_k)
         expanded = self._graph_expander.expand(query, seed)
-        expanded.mode = "hybrid"
+        expanded.mode = RetrievalMode.HYBRID
         return expanded

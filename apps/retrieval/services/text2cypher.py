@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 
+from apps.retrieval.modes import RetrievalMode
 from apps.retrieval.services.semantic import RetrievalContext
 
 logger = logging.getLogger("apps.retrieval")
@@ -16,4 +17,4 @@ class Text2CypherRetriever:
 
     def search(self, query: str, top_k: int = 8) -> RetrievalContext:
         logger.warning("Text2Cypher is not yet implemented. Returning empty context.")
-        return RetrievalContext(mode="cypher")
+        return RetrievalContext(mode=RetrievalMode.CYPHER)

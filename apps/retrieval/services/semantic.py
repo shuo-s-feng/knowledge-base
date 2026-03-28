@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 
+from apps.retrieval.modes import RetrievalMode
 from apps.vector.services.search import SearchResult, semantic_search
 
 logger = logging.getLogger("apps.retrieval")
@@ -23,7 +24,7 @@ class RetrievalContext:
     chunks: list[SearchResult] = field(default_factory=list)
     note_refs: list[NoteReference] = field(default_factory=list)
     entities: list[dict] = field(default_factory=list)
-    mode: str = "semantic"
+    mode: str = RetrievalMode.SEMANTIC
 
 
 class SemanticRetriever:
@@ -55,7 +56,7 @@ class SemanticRetriever:
         return RetrievalContext(
             chunks=deduped,
             note_refs=note_refs,
-            mode="semantic",
+            mode=RetrievalMode.SEMANTIC,
         )
 
 

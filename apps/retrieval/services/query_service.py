@@ -4,6 +4,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 
+from apps.retrieval.modes import RetrievalMode
 from apps.retrieval.services.semantic import RetrievalContext
 
 logger = logging.getLogger("apps.retrieval")
@@ -51,7 +52,7 @@ class QueryService:
         if mode == "auto" and self._planner:
             route = self._planner.choose(query, requested_mode=mode)
         else:
-            route = mode if mode != "auto" else "semantic"
+            route = RetrievalMode(mode) if mode != "auto" else RetrievalMode.SEMANTIC
 
         # Retrieve context
         context = self._retrieve(query, route, top_k)
@@ -66,7 +67,7 @@ class QueryService:
 
         # Log query
         response = QueryResponse(
-            mode_used=route,
+            mode_used=route.value if isinstance(route, RetrievalMode) else route,
             summary=composed.get("summary", ""),
             answer=composed.get("answer", ""),
             supporting_notes=[
@@ -84,10 +85,10 @@ class QueryService:
         self._log_query(query, response)
         return response
 
-    def _retrieve(self, query: str, route: str, top_k: int) -> RetrievalContext:
-        if route == "semantic":
+    def _retrieve(self, query: str, route: RetrievalMode, top_k: int) -> RetrievalContext:
+        if route == RetrievalMode.SEMANTIC:
             return self._search_with_fallback(query, top_k)
-        elif route == "semantic_plus_graph":
+        elif route == RetrievalMode.SEMANTIC_PLUS_GRAPH:
             seed = self._search_with_fallback(query, top_k)
             if self._graph_expander:
                 try:
@@ -109,7 +110,7 @@ class QueryService:
         if self._fallback is not None:
             return self._fallback.search(query, top_k=top_k)
 
-        return RetrievalContext(mode="semantic")
+        return RetrievalContext(mode=RetrievalMode.SEMANTIC)
 
     def _log_query(self, query: str, response: QueryResponse):
         try:

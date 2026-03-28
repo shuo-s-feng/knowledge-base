@@ -4,6 +4,7 @@ import re
 from collections import Counter
 
 from apps.notes.models import ChunkRecord
+from apps.retrieval.modes import RetrievalMode
 from apps.retrieval.services.semantic import NoteReference, RetrievalContext
 from apps.vector.services.search import SearchResult
 
@@ -16,7 +17,7 @@ class LocalKeywordRetriever:
     def search(self, query: str, top_k: int = 8) -> RetrievalContext:
         query_text = query.strip()
         if not query_text:
-            return RetrievalContext(mode="semantic")
+            return RetrievalContext(mode=RetrievalMode.SEMANTIC)
 
         query_terms = _tokenize(query_text)
         chunks = (
@@ -52,7 +53,7 @@ class LocalKeywordRetriever:
         return RetrievalContext(
             chunks=top_hits,
             note_refs=_build_note_refs(top_hits),
-            mode="semantic",
+            mode=RetrievalMode.SEMANTIC,
         )
 
 

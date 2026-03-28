@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 
 from apps.graph.services.neo4j_client import Neo4jAdapter
+from apps.retrieval.modes import RetrievalMode
 from apps.retrieval.services.semantic import RetrievalContext, SearchResult
 
 logger = logging.getLogger("apps.retrieval")
@@ -38,7 +39,7 @@ class GraphExpander:
 
         # Add entity info to context
         seed_context.entities.extend(entity_hits)
-        seed_context.mode = "semantic_plus_graph"
+        seed_context.mode = RetrievalMode.SEMANTIC_PLUS_GRAPH
 
         return seed_context
 
