@@ -1,0 +1,50 @@
+queries:
+  - query: "What is GraphRAG and when should I use it?"
+    expected_mode: semantic
+    expected_notes: []
+    description: "Simple factual lookup"
+
+  - query: "What is the connection between Qdrant and Neo4j?"
+    expected_mode: semantic_plus_graph
+    expected_notes: []
+    description: "Relation keyword triggers graph expansion"
+
+  - query: "Which notes have been superseded or replaced?"
+    expected_mode: cypher
+    expected_notes: []
+    description: "Structural keywords trigger cypher"
+
+  - query: "Compare GraphRAG with Qdrant and Neo4j and LangChain approaches"
+    expected_mode: semantic_plus_graph
+    expected_notes: []
+    description: "Relation word plus multiple entities"
+
+  - query: "something completely unrelated like cooking pasta"
+    expected_mode: semantic
+    expected_notes: []
+    description: "Irrelevant query stays semantic, 'like' must not match 'link'"
+
+  - query: "How do I ingest notes via the API?"
+    expected_mode: semantic
+    expected_notes: []
+    description: "Simple factual lookup about API"
+
+  - query: "What dependencies does the auth module have?"
+    expected_mode: semantic_plus_graph
+    expected_notes: []
+    description: "Structural word 'dependency' triggers graph"
+
+  - query: "List all notes about embeddings"
+    expected_mode: semantic_plus_graph
+    expected_notes: []
+    description: "Structural phrase 'list all' triggers graph"
+
+  - query: "How does Neo4j store relationships?"
+    expected_mode: semantic_plus_graph
+    expected_notes: []
+    description: "'relationship' triggers relation pattern"
+
+  - query: "summarize my notes"
+    expected_mode: semantic
+    expected_notes: []
+    description: "Broad question defaults to semantic"
