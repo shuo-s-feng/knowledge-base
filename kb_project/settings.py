@@ -96,6 +96,7 @@ KB_CONFIG = {
     "embedding_device": os.environ.get("KB_EMBEDDING_DEVICE", "cpu"),
     "default_top_k": int(os.environ.get("KB_DEFAULT_TOP_K", "8")),
     "enable_text2cypher": os.environ.get("KB_ENABLE_TEXT2CYPHER", "false").lower() == "true",
+    "enable_llm_router": os.environ.get("KB_ENABLE_LLM_ROUTER", "false").lower() == "true",
 }
 
 # Logging

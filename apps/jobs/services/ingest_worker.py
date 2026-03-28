@@ -373,7 +373,7 @@ def build_query_service():
 
         composer = AnswerComposer(llm)
 
-    planner = RetrievalPlanner(llm_service=llm)
+    planner = RetrievalPlanner(llm_service=llm, use_llm_router=config.enable_llm_router)
 
     return QueryService(
         semantic_retriever=semantic,

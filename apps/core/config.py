@@ -17,6 +17,7 @@ class KBConfig:
     embedding_device: str = "cpu"
     default_top_k: int = 8
     enable_text2cypher: bool = False
+    enable_llm_router: bool = False
 
 
 def get_kb_config() -> KBConfig:
@@ -39,6 +40,7 @@ def get_kb_config() -> KBConfig:
         embedding_device=raw.get("embedding_device", "cpu"),
         default_top_k=int(raw.get("default_top_k", 8)),
         enable_text2cypher=raw.get("enable_text2cypher", False),
+        enable_llm_router=raw.get("enable_llm_router", False),
     )
     return _kb_config_instance
 
