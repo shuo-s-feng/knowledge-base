@@ -32,3 +32,6 @@ Thumbs.db
 # Project
 workspace/cache/*
 !workspace/cache/.gitkeep
+
+# AI
+.claude
