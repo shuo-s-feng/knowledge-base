@@ -11,13 +11,21 @@ def _reset_config():
 
 
 @pytest.mark.django_db
-def test_kb_config_loads_defaults():
+def test_kb_config_loads_defaults(settings):
+    # Override to avoid coupling to .env values
+    settings.KB_CONFIG = {
+        **settings.KB_CONFIG,
+        "llm_model": "gpt-oss-20b",
+        "enable_llm_router": False,
+    }
+    reset_kb_config()
     config = get_kb_config()
     assert isinstance(config, KBConfig)
     assert config.llm_model == "gpt-oss-20b"
     assert config.embedding_model == "BAAI/bge-m3"
     assert config.default_top_k == 8
     assert config.enable_text2cypher is False
+    assert config.enable_llm_router is False
 
 
 @pytest.mark.django_db

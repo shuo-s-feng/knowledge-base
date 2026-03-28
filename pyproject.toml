@@ -34,6 +34,7 @@ dev = [
 DJANGO_SETTINGS_MODULE = "kb_project.settings"
 pythonpath = ["."]
 testpaths = ["tests"]
+markers = ["eval: retrieval quality evaluation (deselect with -m 'not eval')"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["kb_project", "apps"]
