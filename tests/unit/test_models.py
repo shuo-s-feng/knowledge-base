@@ -39,9 +39,9 @@ def test_create_chunk_record():
 
 
 @pytest.mark.django_db
-def test_create_ingestion_job():
+def test_create_article_job():
     job = IngestionJob.objects.create(
-        job_type="ingest_raw",
+        job_type="create_article",
         payload_json={"text": "hello"},
     )
     assert job.status == "queued"
@@ -50,6 +50,7 @@ def test_create_ingestion_job():
 
 
 def test_ingestion_job_choices_include_article_mutations():
+    assert ("create_article", "Create Article") in IngestionJob.JOB_TYPE_CHOICES
     assert ("update_article", "Update Article") in IngestionJob.JOB_TYPE_CHOICES
     assert ("delete_article", "Delete Article") in IngestionJob.JOB_TYPE_CHOICES
 

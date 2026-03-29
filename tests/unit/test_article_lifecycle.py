@@ -5,32 +5,32 @@ from unittest.mock import patch
 import pytest
 
 from apps.core.errors import DuplicateContentError
-from apps.jobs.services.ingest_worker import ingest_raw_text
 from apps.notes.models import Article, ChunkRecord, NoteFile
+from apps.notes.services.article_creation import create_article_from_text
 from apps.notes.services.article_lifecycle import delete_article, update_article
 from apps.notes.services.atomic_splitter import NoteDraft
 from apps.notes.services.lifecycle import update_note
 
-_PATCH_VECTORS = "apps.jobs.services.ingest_worker._index_vectors"
-_PATCH_GRAPH = "apps.jobs.services.ingest_worker._index_graph"
-_PATCH_LLM = "apps.jobs.services.ingest_worker._get_llm_service_optional"
+_PATCH_VECTORS = "apps.notes.services.article_creation.index_note_vectors"
+_PATCH_GRAPH = "apps.notes.services.article_creation.index_note_graph"
+_PATCH_LLM = "apps.notes.services.article_creation.get_optional_llm_service"
 
 _SAMPLE_TEXT = "Knowledge graphs combine structured and unstructured data for better retrieval."
 
 
 def _ingest_article(text=_SAMPLE_TEXT, title="Test Article"):
-    """Helper to ingest an article with external services mocked."""
+    """Helper to create an article with external services mocked."""
     with (
         patch(_PATCH_VECTORS),
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
     ):
-        return ingest_raw_text(text=text, title=title)
+        return create_article_from_text(text=text, title=title)
 
 
 @pytest.mark.django_db
 def test_ingest_creates_article_with_notes(kb_config_override):
-    """ingest_raw_text creates an Article linked to child NoteFiles."""
+    """create_article_from_text creates an Article linked to child NoteFiles."""
     result = _ingest_article()
 
     article = Article.objects.get(pk=result["article_id"])
@@ -70,7 +70,7 @@ def test_delete_article_cascades(kb_config_override):
 
 @pytest.mark.django_db
 def test_update_article_metadata_only(kb_config_override):
-    """Metadata-only update doesn't re-ingest notes."""
+    """Metadata-only update doesn't recreate notes."""
     result = _ingest_article()
     article_id = result["article_id"]
     original_note_ids = result["note_ids"]
@@ -127,12 +127,12 @@ def test_delete_article_preserves_shared_note_until_last_link(kb_config_override
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
         patch(
-            "apps.jobs.services.ingest_worker.split_into_atomic_notes",
+            "apps.notes.services.article_creation.split_into_atomic_notes",
             return_value=shared_draft,
         ),
     ):
-        first = ingest_raw_text(text="First article", title="First")
-        second = ingest_raw_text(text="Second article", title="Second")
+        first = create_article_from_text(text="First article", title="First")
+        second = create_article_from_text(text="Second article", title="Second")
 
     note_id = first["note_ids"][0]
 

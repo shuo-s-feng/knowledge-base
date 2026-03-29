@@ -106,7 +106,7 @@ Derived indexes are rebuildable:
 
 * **Neo4j**: concept graph, lexical graph, note graph
 * **Qdrant**: dense vector index for note chunks
-* **SQLite**: local operational metadata, ingestion jobs, file state, chunk registry, retrieval logs
+* **SQLite**: local operational metadata, background jobs, file state, chunk registry, retrieval logs
 
 ### 4.3 LLM and embedding stack
 
@@ -118,7 +118,7 @@ Derived indexes are rebuildable:
 
 * Python monorepo centered on a Django project
 * Django provides the API layer, ORM, admin, settings, and management-command entrypoints
-* background workers for ingestion and re-indexing
+* background workers for article creation and re-indexing
 * synchronous query path for first release; asynchronous indexing pipeline
 * local development uses SQLite by default; PostgreSQL remains an easy upgrade path later
 
@@ -229,7 +229,7 @@ kb/
         chunking.py
       management/
         commands/
-          ingest_raw.py
+          create_article.py
           ingest_note.py
           reindex_all.py
 
@@ -282,7 +282,7 @@ kb/
       urls.py
       views/
         notes.py
-        ingest.py
+        articles.py
         query.py
         admin_views.py
 
@@ -290,7 +290,7 @@ kb/
       apps.py
       models.py
       services/
-        ingest_worker.py
+        article_worker.py
         reindex_worker.py
 
   tests/
@@ -370,7 +370,7 @@ entity_refs: []
 ### `IngestionJob` (Django model)
 
 * `job_id` PK
-* `job_type` (`ingest_raw`, `reindex_note`, `rebuild_graph`, `rebuild_vectors`)
+* `job_type` (`create_article`, `update_article`, `delete_article`, `reindex_note`, `rebuild_graph`, `rebuild_vectors`)
 * `status`
 * `payload_json`
 * `error`
@@ -803,7 +803,7 @@ Use Django REST Framework views and serializers for the MVP API. Django admin sh
 
 ## 14.1 REST endpoints
 
-### `POST /api/ingest/raw`
+### `POST /api/articles`
 
 Input:
 
@@ -820,20 +820,15 @@ Output:
 
 ```json
 {
+  "article_id": "article_123",
   "job_id": "job_123",
   "status": "queued"
 }
 ```
 
-### `POST /api/ingest/file`
-
-Input:
-
-* multipart file upload
-
 ### `GET /api/jobs/{job_id}`
 
-Returns ingestion job status.
+Returns background job status.
 
 ### `POST /api/query`
 
@@ -880,7 +875,7 @@ Rebuild indexes for a note.
 Prefer Django management commands over a separate CLI framework.
 
 ```bash
-python manage.py ingest_raw --file ./article.txt --source-uri "https://..."
+python manage.py create_article --file ./article.txt --source-uri "https://..."
 python manage.py ingest_note ./workspace/notes/2026/example.md
 python manage.py kb_query "what is graphrag and when should i use it"
 python manage.py reindex_all
@@ -990,7 +985,7 @@ Also register the core operational models in Django admin for local inspection.
 
 ### MVP targets on a developer machine
 
-* raw note ingest under 10 seconds for short articles
+* article creation under 10 seconds for short articles
 * query response under 8 seconds for semantic mode
 * query response under 15 seconds for graph-expanded mode
 
@@ -1011,7 +1006,7 @@ These are soft goals, not hard guarantees.
 
 ## 21.2 Integration tests
 
-* ingest one article -> note files + Qdrant + Neo4j state
+* create one article -> note files + Qdrant + Neo4j state
 * query one topic -> answer with supporting chunks
 * reindex modified note -> stale data replaced
 
@@ -1019,14 +1014,14 @@ These are soft goals, not hard guarantees.
 
 Scenario A:
 
-* ingest Neo4j GraphRAG article
+* create Neo4j GraphRAG article
 * ask for summary
 * ask how it fits KB design
 * verify graph expansion improves results
 
 Scenario B:
 
-* ingest two conflicting notes
+* create two conflicting notes
 * query the topic
 * verify composer surfaces conflict / supersession
 
@@ -1042,9 +1037,9 @@ Scenario B:
 * local model client wrappers
 * health check management command
 
-## Phase 1 — canonical note ingestion
+## Phase 1 — canonical article creation
 
-* raw text import
+* article text import
 * normalize + frontmatter
 * save Markdown notes
 * SQLite metadata registry
@@ -1104,10 +1099,10 @@ FOR (e:Entity) ON (e.canonical_name);
 
 ## 24. Pseudocode
 
-## 24.1 Ingest flow
+## 24.1 Article creation flow
 
 ```python
-async def ingest_raw_text(text: str, source_uri: str | None = None) -> IngestResult:
+async def create_article_from_text(text: str, source_uri: str | None = None) -> IngestResult:
     raw_doc = normalize_text(text, source_uri=source_uri)
     atomic_notes = await note_splitter.split(raw_doc)
 
@@ -1181,7 +1176,7 @@ Implementation rules:
 
 1. Should raw-source archival live inside each note or a separate `sources/` directory?
 2. Should claim extraction be enabled by default in MVP or only after semantic retrieval works well?
-3. Should note splitting be automatic on every raw ingest, or optional with a review step?
+3. Should note splitting be automatic on every article creation, or optional with a review step?
 4. Should reranking be introduced before Text2Cypher?
 
 Recommended default answers for MVP:
@@ -1197,7 +1192,7 @@ Recommended default answers for MVP:
 
 The MVP is complete when all of the following are true:
 
-* user can ingest raw text and get canonical Markdown notes
+* user can create an article and get canonical Markdown notes
 * note chunks are embedded and searchable semantically
 * notes, chunks, entities, and note links exist in Neo4j
 * `python manage.py kb_query` returns a synthesized answer with provenance

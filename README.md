@@ -37,7 +37,7 @@ GraphRAG combines semantic retrieval with graph expansion.
 Neo4j stores relationships. Qdrant stores vectors.
 EOF
 
-./.venv/bin/python manage.py ingest_raw --file /tmp/kb-demo.md --source-type article
+./.venv/bin/python manage.py create_article --file /tmp/kb-demo.md --source-type article
 ```
 
 Query it from the CLI:

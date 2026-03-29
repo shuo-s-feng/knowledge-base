@@ -1,19 +1,6 @@
 from rest_framework import serializers
 
 
-class IngestRawSerializer(serializers.Serializer):
-    text = serializers.CharField()
-    title = serializers.CharField(required=False, default="")
-    source_uri = serializers.CharField(required=False, default="")
-    source_type = serializers.CharField(required=False, default="article")
-
-
-class IngestFileSerializer(serializers.Serializer):
-    file = serializers.FileField()
-    source_uri = serializers.CharField(required=False, default="")
-    source_type = serializers.CharField(required=False, default="article")
-
-
 class QueryRequestSerializer(serializers.Serializer):
     query = serializers.CharField()
     mode = serializers.ChoiceField(
@@ -60,7 +47,7 @@ class JobStatusSerializer(serializers.Serializer):
     finished_at = serializers.DateTimeField(allow_null=True)
 
 
-class IngestArticleSerializer(serializers.Serializer):
+class CreateArticleSerializer(serializers.Serializer):
     text = serializers.CharField()
     title = serializers.CharField(required=False, default="")
     source_uri = serializers.CharField(required=False, default="")

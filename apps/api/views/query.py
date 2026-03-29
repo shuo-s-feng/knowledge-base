@@ -21,7 +21,7 @@ class QueryView(APIView):
         top_k = serializer.validated_data["top_k"]
 
         try:
-            from apps.jobs.services.ingest_worker import build_query_service
+            from apps.retrieval.services.factory import build_query_service
 
             query_service = build_query_service()
             response = query_service.answer_query(query=query, mode=mode, top_k=top_k)

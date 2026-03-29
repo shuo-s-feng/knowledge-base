@@ -67,9 +67,9 @@ def update_article(
         _detach_article_notes(article)
         _delete_source_node(article.article_id)
 
-        from apps.jobs.services.ingest_worker import ingest_raw_text
+        from apps.notes.services.article_creation import create_article_from_text
 
-        ingest_raw_text(
+        create_article_from_text(
             text=raw_text,
             title=next_title,
             source_uri=next_source_uri,

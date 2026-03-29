@@ -11,7 +11,7 @@ logger = logging.getLogger("apps.api")
 
 
 class JobStatusView(APIView):
-    """GET /api/jobs/{job_id} — Return ingestion job status."""
+    """GET /api/jobs/{job_id} — Return background job status."""
 
     def get(self, request, job_id):
         try:

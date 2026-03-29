@@ -17,6 +17,48 @@ class _FakeResponse:
         return None
 
 
+def test_kb_create_article_returns_raw_job_payload(monkeypatch):
+    calls: dict = {}
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            calls["base_url"] = kwargs["base_url"]
+            calls["timeout"] = kwargs["timeout"]
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, path, json):
+            calls["path"] = path
+            calls["json"] = json
+            return _FakeResponse('{"article_id":"article_1","job_id":"job_1","status":"queued"}')
+
+    monkeypatch.setattr(mcp_kb_server.httpx, "AsyncClient", _FakeClient)
+
+    result = asyncio.run(
+        mcp_kb_server.kb_create_article(
+            "Article body",
+            title="Article title",
+            source_type="article",
+            source_uri="https://example.com/article",
+        )
+    )
+
+    assert result == '{"article_id":"article_1","job_id":"job_1","status":"queued"}'
+    assert calls["base_url"] == mcp_kb_server.DJANGO_BASE
+    assert calls["timeout"] == 30
+    assert calls["path"] == "/articles"
+    assert calls["json"] == {
+        "text": "Article body",
+        "title": "Article title",
+        "source_type": "article",
+        "source_uri": "https://example.com/article",
+    }
+
+
 def test_kb_update_article_returns_raw_job_payload(monkeypatch):
     calls: dict = {}
 

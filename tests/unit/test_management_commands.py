@@ -10,13 +10,13 @@ from apps.notes.models import Article, NoteFile
 from apps.notes.services.filesystem import save_note
 from apps.notes.services.normalize import normalize_text
 
-_PATCH_VECTORS = "apps.jobs.services.ingest_worker._index_vectors"
-_PATCH_GRAPH = "apps.jobs.services.ingest_worker._index_graph"
-_PATCH_LLM = "apps.jobs.services.ingest_worker._get_llm_service_optional"
+_PATCH_VECTORS = "apps.notes.services.article_creation.index_note_vectors"
+_PATCH_GRAPH = "apps.notes.services.article_creation.index_note_graph"
+_PATCH_LLM = "apps.notes.services.article_creation.get_optional_llm_service"
 
 
 @pytest.mark.django_db
-def test_ingest_raw_command_reports_deduplication(tmp_workspace, kb_config_override):
+def test_create_article_command_reports_deduplication(tmp_workspace, kb_config_override):
     source_file = Path(tmp_workspace) / "article.txt"
     source_file.write_text("Command dedupe body", encoding="utf-8")
 
@@ -28,8 +28,8 @@ def test_ingest_raw_command_reports_deduplication(tmp_workspace, kb_config_overr
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
     ):
-        call_command("ingest_raw", "--file", str(source_file), stdout=first_stdout)
-        call_command("ingest_raw", "--file", str(source_file), stdout=second_stdout)
+        call_command("create_article", "--file", str(source_file), stdout=first_stdout)
+        call_command("create_article", "--file", str(source_file), stdout=second_stdout)
 
     assert "deduplicated=False" in first_stdout.getvalue()
     assert "deduplicated=True" in second_stdout.getvalue()

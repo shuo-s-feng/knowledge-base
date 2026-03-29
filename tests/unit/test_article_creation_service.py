@@ -1,48 +1,46 @@
-"""Tests for apps.jobs.services.ingest_worker."""
+"""Tests for article creation services and job execution."""
 
 from unittest.mock import patch
 
 import pytest
 
 from apps.jobs.models import IngestionJob
-from apps.jobs.services.ingest_worker import ingest_raw_text, run_ingest_job
+from apps.jobs.services.job_runner import run_job
 from apps.notes.models import Article, ChunkRecord, NoteFile
+from apps.notes.services.article_creation import create_article_from_text
 from apps.notes.services.atomic_splitter import NoteDraft
 
-_PATCH_VECTORS = "apps.jobs.services.ingest_worker._index_vectors"
-_PATCH_GRAPH = "apps.jobs.services.ingest_worker._index_graph"
-_PATCH_LLM = "apps.jobs.services.ingest_worker._get_llm_service_optional"
+_PATCH_VECTORS = "apps.notes.services.article_creation.index_note_vectors"
+_PATCH_GRAPH = "apps.notes.services.article_creation.index_note_graph"
+_PATCH_LLM = "apps.notes.services.article_creation.get_optional_llm_service"
 
 _SAMPLE_TEXT = "GraphRAG combines graph-based retrieval with semantic search for better results."
 
 
 @pytest.mark.django_db
-def test_ingest_creates_note_record(kb_config_override):
-    """ingest_raw_text creates a NoteFile record in the database."""
+def test_create_article_creates_note_record(kb_config_override):
     with (
         patch(_PATCH_VECTORS),
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
     ):
-        result = ingest_raw_text(text=_SAMPLE_TEXT, title="Test Note")
+        result = create_article_from_text(text=_SAMPLE_TEXT, title="Test Article")
 
     note_ids = result["note_ids"]
     assert len(note_ids) >= 1
     note = NoteFile.objects.get(note_id=note_ids[0])
-    # When LLM is None, atomic_splitter extracts title from first line of text
     assert note.title != ""
     assert note.status == "active"
 
 
 @pytest.mark.django_db
-def test_ingest_creates_chunk_records(kb_config_override):
-    """ingest_raw_text creates ChunkRecords linked to the correct NoteFile."""
+def test_create_article_creates_chunk_records(kb_config_override):
     with (
         patch(_PATCH_VECTORS),
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
     ):
-        result = ingest_raw_text(text=_SAMPLE_TEXT, title="Chunk Test")
+        result = create_article_from_text(text=_SAMPLE_TEXT, title="Chunk Test")
 
     note = NoteFile.objects.get(note_id=result["note_ids"][0])
     chunks = ChunkRecord.objects.filter(note=note)
@@ -53,31 +51,28 @@ def test_ingest_creates_chunk_records(kb_config_override):
 
 
 @pytest.mark.django_db
-def test_ingest_returns_note_ids(kb_config_override):
-    """ingest_raw_text returns a list of string note IDs."""
+def test_create_article_returns_note_ids(kb_config_override):
     with (
         patch(_PATCH_VECTORS),
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
     ):
-        result = ingest_raw_text(text=_SAMPLE_TEXT, title="ID Test")
+        result = create_article_from_text(text=_SAMPLE_TEXT, title="ID Test")
 
     assert isinstance(result, dict)
     assert "article_id" in result
     assert result["article_id"].startswith("article_")
-    note_ids = result["note_ids"]
-    assert isinstance(note_ids, list)
-    assert len(note_ids) >= 1
-    for nid in note_ids:
-        assert isinstance(nid, str)
-        assert nid.startswith("note_")
+    assert isinstance(result["note_ids"], list)
+    assert result["note_ids"]
+    for note_id in result["note_ids"]:
+        assert isinstance(note_id, str)
+        assert note_id.startswith("note_")
 
 
 @pytest.mark.django_db
-def test_job_lifecycle(kb_config_override):
-    """run_ingest_job transitions status: queued -> running -> completed."""
+def test_create_article_job_lifecycle(kb_config_override):
     job = IngestionJob.objects.create(
-        job_type="ingest_raw",
+        job_type="create_article",
         payload_json={"text": _SAMPLE_TEXT, "title": "Lifecycle Test"},
     )
     assert job.status == "queued"
@@ -87,7 +82,7 @@ def test_job_lifecycle(kb_config_override):
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
     ):
-        run_ingest_job(str(job.job_id))
+        run_job(str(job.job_id))
 
     job.refresh_from_db()
     assert job.status == "completed"
@@ -99,24 +94,37 @@ def test_job_lifecycle(kb_config_override):
 
 
 @pytest.mark.django_db
-def test_job_marks_failed(kb_config_override):
-    """run_ingest_job sets status='failed' when an exception occurs."""
+def test_legacy_ingest_raw_job_type_still_dispatches(kb_config_override):
     job = IngestionJob.objects.create(
         job_type="ingest_raw",
-        payload_json={"text": _SAMPLE_TEXT, "title": "Fail Test"},
+        payload_json={"text": _SAMPLE_TEXT, "title": "Legacy Lifecycle Test"},
     )
 
     with (
         patch(_PATCH_VECTORS),
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
-        patch(
-            "apps.jobs.services.ingest_worker.ingest_raw_text",
-            side_effect=RuntimeError("boom"),
-        ),
+    ):
+        run_job(str(job.job_id))
+
+    job.refresh_from_db()
+    assert job.status == "completed"
+    assert job.result_json["article_id"].startswith("article_")
+
+
+@pytest.mark.django_db
+def test_job_marks_failed(kb_config_override):
+    job = IngestionJob.objects.create(
+        job_type="create_article",
+        payload_json={"text": _SAMPLE_TEXT, "title": "Fail Test"},
+    )
+
+    with patch(
+        "apps.jobs.services.article_worker.execute_create_article_job",
+        side_effect=RuntimeError("boom"),
     ):
         with pytest.raises(RuntimeError, match="boom"):
-            run_ingest_job(str(job.job_id))
+            run_job(str(job.job_id))
 
     job.refresh_from_db()
     assert job.status == "failed"
@@ -125,14 +133,14 @@ def test_job_marks_failed(kb_config_override):
 
 
 @pytest.mark.django_db
-def test_duplicate_article_ingest_returns_existing_and_skips_new_writes(kb_config_override):
+def test_duplicate_article_creation_returns_existing_and_skips_new_writes(kb_config_override):
     with (
         patch(_PATCH_VECTORS) as mock_vectors,
         patch(_PATCH_GRAPH) as mock_graph,
         patch(_PATCH_LLM, return_value=None),
     ):
-        first = ingest_raw_text(text=_SAMPLE_TEXT, title="Deduped Article")
-        second = ingest_raw_text(text=f"\n{_SAMPLE_TEXT}\n\n", title="Deduped Article")
+        first = create_article_from_text(text=_SAMPLE_TEXT, title="Deduped Article")
+        second = create_article_from_text(text=f"\n{_SAMPLE_TEXT}\n\n", title="Deduped Article")
 
     assert second["article_id"] == first["article_id"]
     assert second["note_ids"] == first["note_ids"]
@@ -160,12 +168,12 @@ def test_reuses_canonical_note_across_different_articles(kb_config_override):
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
         patch(
-            "apps.jobs.services.ingest_worker.split_into_atomic_notes",
+            "apps.notes.services.article_creation.split_into_atomic_notes",
             return_value=shared_draft,
         ),
     ):
-        first = ingest_raw_text(text="Article one", title="Article One")
-        second = ingest_raw_text(text="Article two", title="Article Two")
+        first = create_article_from_text(text="Article one", title="Article One")
+        second = create_article_from_text(text="Article two", title="Article Two")
 
     assert first["article_id"] != second["article_id"]
     assert first["note_ids"] == second["note_ids"]

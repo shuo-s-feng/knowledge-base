@@ -20,7 +20,7 @@
 
 ## 1. Project Overview
 
-A local-first knowledge base system built on Django that stores canonical content as Markdown files and provides intelligent retrieval using GraphRAG (Graph + Vector Retrieval-Augmented Generation). The frontend will be the primary interface for ingesting content, querying the knowledge base, and exploring results with full provenance.
+A local-first knowledge base system built on Django that stores canonical content as Markdown files and provides intelligent retrieval using GraphRAG (Graph + Vector Retrieval-Augmented Generation). The frontend will be the primary interface for creating articles, querying the knowledge base, and exploring results with full provenance.
 
 | Component | Technology |
 |-----------|-----------|
@@ -39,11 +39,11 @@ A local-first knowledge base system built on Django that stores canonical conten
 
 ## 2. API Endpoints
 
-All ingestion endpoints are **truly asynchronous** — they return `202 Accepted` immediately with a `job_id`. Ingestion runs in a background thread; poll `GET /api/jobs/{job_id}` to track progress.
+Article creation and mutation endpoints are **truly asynchronous** — they return `202 Accepted` immediately with a `job_id`. Background work runs in a thread; poll `GET /api/jobs/{job_id}` to track progress.
 
-### POST /api/ingest/raw
+### POST /api/articles
 
-Ingest raw text content.
+Create an article from raw text content.
 
 **Request (JSON):**
 
@@ -58,24 +58,13 @@ Ingest raw text content.
 
 ```json
 {
+  "article_id": "article_01HQY...",
   "job_id": "uuid-string",
   "status": "queued"
 }
 ```
 
 > **Note:** The response returns immediately. The `status` will always be `"queued"` at this point. Poll `GET /api/jobs/{job_id}` to wait for `"completed"` or `"failed"`.
-
-### POST /api/ingest/file
-
-Upload and ingest a file via `multipart/form-data`.
-
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `file` | binary | Yes | The file to ingest |
-| `source_uri` | string | No | Source URL |
-| `source_type` | string | No | Default: `"article"` |
-
-**Response (202):** Same as `/api/ingest/raw`.
 
 ### GET /api/jobs/{job_id}
 
@@ -86,7 +75,7 @@ Poll job status.
 ```json
 {
   "job_id": "uuid",
-  "job_type": "ingest_raw | update_article | delete_article | reindex_note | rebuild_graph | rebuild_vectors",
+  "job_type": "create_article | update_article | delete_article | reindex_note | rebuild_graph | rebuild_vectors",
   "status": "queued | running | completed | failed",
   "error": "error message or null",
   "result": {},
@@ -201,7 +190,7 @@ List all articles (metadata only, no raw_text).
 
 ### POST /api/articles
 
-Create an article and trigger async ingestion (split into notes).
+Create an article and trigger async note creation (split into notes).
 
 **Request (JSON):**
 
@@ -400,7 +389,7 @@ Delete a saved query result.
 | Field | Type | Description |
 |-------|------|-------------|
 | `job_id` | UUID | Primary key |
-| `job_type` | string | `"ingest_raw"` \| `"update_article"` \| `"delete_article"` \| `"reindex_note"` \| `"rebuild_graph"` \| `"rebuild_vectors"` |
+| `job_type` | string | `"create_article"` \| `"update_article"` \| `"delete_article"` \| `"reindex_note"` \| `"rebuild_graph"` \| `"rebuild_vectors"` |
 | `status` | string | `"queued"` \| `"running"` \| `"completed"` \| `"failed"` |
 | `error` | string? | Error message if failed |
 | `result` | object | Job-specific result payload or conflict metadata |
@@ -431,9 +420,9 @@ Each query is automatically saved. Results are available via the `/api/query-res
 
 ## 4. Frontend Integration Notes
 
-### Async Ingestion Pattern
+### Async Job Pattern
 
-All ingestion endpoints return **202** with a `job_id`. The frontend must poll `GET /api/jobs/{job_id}` to track progress.
+Article creation and mutation endpoints return **202** with a `job_id`. The frontend must poll `GET /api/jobs/{job_id}` to track progress.
 
 - Use TanStack Query / React Query with a polling interval of 2-3 seconds
 - Stop polling when status is `"completed"` or `"failed"`
@@ -473,10 +462,10 @@ Default to `"auto"`. Consider exposing mode selection as an "Advanced" option.
 In priority order:
 
 1. **Query Interface** — Search bar + answer display with provenance links and conflict callouts. Primary screen.
-2. **Ingest Panel** — Text paste area or file upload with real-time job progress tracking.
+2. **Article Composer** — Text paste area with real-time job progress tracking.
 3. **Note Browser** — List/search notes by title, tags, and status. Click to view full Markdown body.
 4. **Note Detail** — Full note view with metadata sidebar (source, tags, status, timestamps).
-5. **Job Monitor** — List of recent ingestion jobs with status indicators. Could be inline within the Ingest Panel.
+5. **Job Monitor** — List of recent article jobs with status indicators. Could be inline within the Article Composer.
 
 ---
 
@@ -521,7 +510,7 @@ An MCP (Model Context Protocol) stdio server is available at `mcp_kb_server.py` 
 | MCP Tool | Maps to | Description |
 |----------|---------|-------------|
 | `kb_query` | `POST /api/query` | Search with a natural-language question |
-| `kb_ingest` | `POST /api/ingest/raw` | Ingest text (returns job ID) |
+| `kb_create_article` | `POST /api/articles` | Create an article (returns job ID) |
 | `kb_job_status` | `GET /api/jobs/{job_id}` | Poll async job status |
 | `kb_list_notes` | `GET /api/notes` | List all notes |
 | `kb_get_note` | `GET /api/notes/{note_id}` | Get full note content |

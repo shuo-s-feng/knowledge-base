@@ -4,7 +4,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.api.serializers import IngestArticleSerializer
+from apps.api.serializers import CreateArticleSerializer
 from apps.jobs.models import IngestionJob
 from apps.jobs.services.job_runner import (
     create_completed_job,
@@ -24,7 +24,7 @@ logger = logging.getLogger("apps.api")
 
 class ArticleListView(APIView):
     """GET /api/articles — List articles.
-    POST /api/articles — Create article + trigger async ingest.
+    POST /api/articles — Create article + trigger async processing.
     """
 
     def get(self, request):
@@ -47,7 +47,7 @@ class ArticleListView(APIView):
         return Response(results)
 
     def post(self, request):
-        serializer = IngestArticleSerializer(data=request.data)
+        serializer = CreateArticleSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
@@ -72,7 +72,7 @@ class ArticleListView(APIView):
                 reused_note_ids=note_ids,
                 deduplicated=True,
             )
-            job = create_completed_job(job_type="ingest_raw", payload=payload, result=result)
+            job = create_completed_job(job_type="create_article", payload=payload, result=result)
             return Response(
                 {
                     "article_id": existing_article.article_id,
@@ -99,7 +99,7 @@ class ArticleListView(APIView):
             )
 
         job = IngestionJob.objects.create(
-            job_type="ingest_raw",
+            job_type="create_article",
             payload_json={**payload, "article_id": article_id},
         )
 

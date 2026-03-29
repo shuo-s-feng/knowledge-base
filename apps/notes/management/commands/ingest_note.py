@@ -79,10 +79,10 @@ class Command(BaseCommand):
 
         # Index vectors and graph
         config = get_kb_config()
-        from apps.jobs.services.ingest_worker import _index_graph, _index_vectors
+        from apps.notes.services.indexing import index_note_graph, index_note_vectors
 
-        _index_vectors(note_id, note_record, chunks, config)
-        _index_graph(note_id, note_record, chunks, config)
+        index_note_vectors(note_id, note_record, chunks, config)
+        index_note_graph(note_id, note_record, chunks, config)
 
         note_record.indexed_at = timezone.now()
         note_record.save()

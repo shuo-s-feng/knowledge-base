@@ -74,12 +74,12 @@ docker compose up -d neo4j qdrant
 
 All commands are run via Django's `manage.py`.
 
-### Ingest raw text
+### Create an article
 
-Import a raw article or text file. The system normalizes it, assigns frontmatter, chunks it, and indexes it.
+Import an article or text file. The system normalizes it, assigns frontmatter, chunks it, and indexes it.
 
 ```bash
-python manage.py ingest_raw --file ./article.txt \
+python manage.py create_article --file ./article.txt \
   --source-uri "https://example.com/article" \
   --source-type article \
   --title "Optional title override"
@@ -154,10 +154,10 @@ python manage.py runserver 127.0.0.1:8000
 
 ### Endpoints
 
-#### `POST /api/ingest/raw` — Ingest raw text
+#### `POST /api/articles` — Create an article
 
 ```bash
-curl -X POST http://127.0.0.1:8000/api/ingest/raw \
+curl -X POST http://127.0.0.1:8000/api/articles \
   -H 'Content-Type: application/json' \
   -d '{
     "text": "Your article content here...",
@@ -170,15 +170,7 @@ curl -X POST http://127.0.0.1:8000/api/ingest/raw \
 Response:
 
 ```json
-{"job_id": "abc-123", "status": "completed"}
-```
-
-#### `POST /api/ingest/file` — Upload a file
-
-```bash
-curl -X POST http://127.0.0.1:8000/api/ingest/file \
-  -F "file=@./my-article.md" \
-  -F "source_type=article"
+{"article_id": "article_abc", "job_id": "abc-123", "status": "queued"}
 ```
 
 #### `POST /api/query` — Ask a question
@@ -222,7 +214,7 @@ Returns note metadata, tags, and full body content.
 curl http://127.0.0.1:8000/api/jobs/abc-123
 ```
 
-Jobs now include article update and delete operations in addition to raw ingestion.
+Jobs include article creation, update, and delete operations.
 
 #### `PUT /api/articles/{article_id}` — Queue an article update
 
@@ -264,7 +256,7 @@ curl -X POST http://127.0.0.1:8000/api/reindex/note_abc
 
 Access the admin interface at `http://127.0.0.1:8000/admin/` to browse and inspect:
 
-- **NoteFile** — all ingested notes with metadata
+- **NoteFile** — all stored notes with metadata
 - **ChunkRecord** — individual chunks with token counts
 - **IngestionJob** — job history and status
 - **QueryLog** — past queries, modes used, and latencies
@@ -357,8 +349,8 @@ workspace/
 ### Add knowledge from an article
 
 ```bash
-# Save article text to a file, then ingest
-python manage.py ingest_raw --file ./article.txt \
+# Save article text to a file, then create the article
+python manage.py create_article --file ./article.txt \
   --source-uri "https://example.com/article" \
   --source-type article
 ```

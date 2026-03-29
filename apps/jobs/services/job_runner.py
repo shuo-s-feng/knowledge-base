@@ -87,10 +87,10 @@ def find_active_article_mutation_job(article_id: str) -> IngestionJob | None:
 
 
 def _dispatch_job(job: IngestionJob) -> dict:
-    if job.job_type == "ingest_raw":
-        from apps.jobs.services.ingest_worker import execute_ingest_job
+    if job.job_type in ("create_article", "ingest_raw"):
+        from apps.jobs.services.article_worker import execute_create_article_job
 
-        return execute_ingest_job(job.payload_json)
+        return execute_create_article_job(job.payload_json)
 
     if job.job_type == "update_article":
         from apps.jobs.services.article_worker import execute_update_article_job

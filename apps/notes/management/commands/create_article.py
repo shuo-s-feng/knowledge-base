@@ -2,14 +2,14 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand
 
-from apps.jobs.services.ingest_worker import ingest_raw_text
+from apps.notes.services.article_creation import create_article_from_text
 
 
 class Command(BaseCommand):
-    help = "Ingest raw text from a file into the knowledge base"
+    help = "Create an article from a file and index its canonical notes"
 
     def add_arguments(self, parser):
-        parser.add_argument("--file", required=True, help="Path to the text file to ingest")
+        parser.add_argument("--file", required=True, help="Path to the text file to import")
         parser.add_argument("--source-uri", default="", help="Source URI for provenance")
         parser.add_argument("--source-type", default="article", help="Source type")
         parser.add_argument("--title", default="", help="Override title")
@@ -22,9 +22,9 @@ class Command(BaseCommand):
 
         text = filepath.read_text(encoding="utf-8")
 
-        self.stdout.write(f"Ingesting {filepath.name} ({len(text)} chars)...")
+        self.stdout.write(f"Creating article from {filepath.name} ({len(text)} chars)...")
 
-        result = ingest_raw_text(
+        result = create_article_from_text(
             text=text,
             title=options["title"],
             source_uri=options["source_uri"],

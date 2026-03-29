@@ -2,14 +2,11 @@ from django.urls import path
 
 from apps.api.views.admin_views import JobStatusView, ReindexView
 from apps.api.views.articles import ArticleDetailView, ArticleListView
-from apps.api.views.ingest import IngestFileView, IngestRawView
 from apps.api.views.notes import NoteDetailView, NoteListView
 from apps.api.views.query import QueryView
 from apps.api.views.query_results import QueryResultDetailView, QueryResultListView
 
 urlpatterns = [
-    path("ingest/raw", IngestRawView.as_view(), name="ingest-raw"),
-    path("ingest/file", IngestFileView.as_view(), name="ingest-file"),
     path("query", QueryView.as_view(), name="query"),
     path("articles", ArticleListView.as_view(), name="article-list"),
     path("articles/<str:article_id>", ArticleDetailView.as_view(), name="article-detail"),

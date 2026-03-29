@@ -1,4 +1,4 @@
-"""Tests for API views (query, ingest, and article mutations)."""
+"""Tests for API views (query, article creation, and article mutations)."""
 
 from unittest.mock import MagicMock, patch
 
@@ -7,14 +7,14 @@ from rest_framework.test import APIClient
 
 from apps.core.errors import DuplicateContentError
 from apps.jobs.services.job_runner import run_job
-from apps.jobs.services.ingest_worker import ingest_raw_text
 from apps.notes.models import NoteFile
+from apps.notes.services.article_creation import create_article_from_text
 from apps.notes.services.atomic_splitter import NoteDraft
 from apps.retrieval.services.query_service import QueryResponse
 
-_PATCH_VECTORS = "apps.jobs.services.ingest_worker._index_vectors"
-_PATCH_GRAPH = "apps.jobs.services.ingest_worker._index_graph"
-_PATCH_LLM = "apps.jobs.services.ingest_worker._get_llm_service_optional"
+_PATCH_VECTORS = "apps.notes.services.article_creation.index_note_vectors"
+_PATCH_GRAPH = "apps.notes.services.article_creation.index_note_graph"
+_PATCH_LLM = "apps.notes.services.article_creation.get_optional_llm_service"
 _PATCH_ARTICLE_UNLINK = "apps.notes.services.article_lifecycle._unlink_note_source"
 _PATCH_ARTICLE_SOURCE_DELETE = "apps.notes.services.article_lifecycle._delete_source_node"
 
@@ -26,7 +26,6 @@ def api_client():
 
 @pytest.fixture
 def mock_query_service():
-    """Return a MagicMock QueryService whose answer_query returns a valid response."""
     service = MagicMock()
     service.answer_query.return_value = QueryResponse(
         query_id="test-qid",
@@ -43,16 +42,11 @@ def mock_query_service():
 
 @pytest.mark.django_db
 def test_query_view_200(api_client, mock_query_service):
-    """POST /api/query with a valid query returns 200."""
     with patch(
-        "apps.jobs.services.ingest_worker.build_query_service",
+        "apps.retrieval.services.factory.build_query_service",
         return_value=mock_query_service,
     ):
-        resp = api_client.post(
-            "/api/query",
-            {"query": "test"},
-            format="json",
-        )
+        resp = api_client.post("/api/query", {"query": "test"}, format="json")
 
     assert resp.status_code == 200
     data = resp.json()
@@ -61,9 +55,8 @@ def test_query_view_200(api_client, mock_query_service):
 
 
 def test_query_view_missing_query_400(api_client):
-    """POST /api/query with empty body returns 400."""
     with patch(
-        "apps.jobs.services.ingest_worker.build_query_service",
+        "apps.retrieval.services.factory.build_query_service",
         return_value=MagicMock(),
     ):
         resp = api_client.post("/api/query", {}, format="json")
@@ -72,11 +65,10 @@ def test_query_view_missing_query_400(api_client):
 
 
 @pytest.mark.django_db
-def test_ingest_raw_view_202(api_client):
-    """POST /api/ingest/raw with valid payload returns 202."""
-    with patch("apps.api.views.ingest.start_job_in_background"):
+def test_article_creation_view_202(api_client):
+    with patch("apps.api.views.articles.start_job_in_background"):
         resp = api_client.post(
-            "/api/ingest/raw",
+            "/api/articles",
             {"text": "hello", "title": "Test"},
             format="json",
         )
@@ -84,27 +76,36 @@ def test_ingest_raw_view_202(api_client):
     assert resp.status_code == 202
     data = resp.json()
     assert "job_id" in data
+    assert "article_id" in data
     assert data["status"] == "queued"
     assert data["deduplicated"] is False
 
+    job_resp = api_client.get(f"/api/jobs/{data['job_id']}")
+    assert job_resp.status_code == 200
+    assert job_resp.json()["job_type"] == "create_article"
 
-def test_ingest_raw_view_missing_text_400(api_client):
-    """POST /api/ingest/raw with empty body returns 400."""
-    resp = api_client.post("/api/ingest/raw", {}, format="json")
+
+def test_article_creation_view_missing_text_400(api_client):
+    resp = api_client.post("/api/articles", {}, format="json")
     assert resp.status_code == 400
 
 
+def test_ingest_routes_are_removed(api_client):
+    assert api_client.post("/api/ingest/raw", {"text": "hello"}, format="json").status_code == 404
+    assert api_client.post("/api/ingest/file", {}, format="multipart").status_code == 404
+
+
 @pytest.mark.django_db
-def test_duplicate_ingest_returns_existing_ids_and_job_result(api_client, kb_config_override):
+def test_duplicate_article_creation_returns_existing_ids_and_job_result(api_client, kb_config_override):
     with (
         patch(_PATCH_VECTORS),
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
     ):
-        result = ingest_raw_text(text="Duplicate body", title="Duplicate")
+        result = create_article_from_text(text="Duplicate body", title="Duplicate")
 
     resp = api_client.post(
-        "/api/ingest/raw",
+        "/api/articles",
         {"text": "Duplicate body", "title": "Duplicate"},
         format="json",
     )
@@ -119,6 +120,7 @@ def test_duplicate_ingest_returns_existing_ids_and_job_result(api_client, kb_con
     job_resp = api_client.get(f"/api/jobs/{data['job_id']}")
     assert job_resp.status_code == 200
     job_data = job_resp.json()
+    assert job_data["job_type"] == "create_article"
     assert job_data["result"]["deduplicated"] is True
     assert job_data["result"]["note_ids"] == result["note_ids"]
 
@@ -138,12 +140,12 @@ def test_note_responses_include_linked_article_metadata(api_client, kb_config_ov
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
         patch(
-            "apps.jobs.services.ingest_worker.split_into_atomic_notes",
+            "apps.notes.services.article_creation.split_into_atomic_notes",
             return_value=shared_draft,
         ),
     ):
-        first = ingest_raw_text(text="API article one", title="One")
-        second = ingest_raw_text(text="API article two", title="Two")
+        first = create_article_from_text(text="API article one", title="One")
+        second = create_article_from_text(text="API article two", title="Two")
 
     note_id = first["note_ids"][0]
 
@@ -168,7 +170,7 @@ def test_article_update_queues_metadata_only_job(api_client, kb_config_override)
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
     ):
-        article = ingest_raw_text(text="Metadata only body", title="Original")
+        article = create_article_from_text(text="Metadata only body", title="Original")
 
     with patch("apps.api.views.articles.start_job_in_background"):
         article_resp = api_client.put(
@@ -208,7 +210,7 @@ def test_article_update_with_new_text_rebuilds_notes(api_client, kb_config_overr
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
     ):
-        article = ingest_raw_text(text="Original article body", title="Original")
+        article = create_article_from_text(text="Original article body", title="Original")
 
     with patch("apps.api.views.articles.start_job_in_background"):
         article_resp = api_client.put(
@@ -257,8 +259,8 @@ def test_duplicate_article_updates_fail_via_job_status(api_client, kb_config_ove
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
     ):
-        first = ingest_raw_text(text="First api note body", title="First")
-        second = ingest_raw_text(text="Second api note body", title="Second")
+        first = create_article_from_text(text="First api note body", title="First")
+        second = create_article_from_text(text="Second api note body", title="Second")
 
     with patch("apps.api.views.articles.start_job_in_background"):
         article_resp = api_client.put(
@@ -299,7 +301,7 @@ def test_article_mutation_conflicts_while_job_is_in_flight(api_client, kb_config
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
     ):
-        article = ingest_raw_text(text="Inflight body", title="Inflight")
+        article = create_article_from_text(text="Inflight body", title="Inflight")
 
     with patch("apps.api.views.articles.start_job_in_background"):
         first_resp = api_client.put(
@@ -329,7 +331,7 @@ def test_article_delete_queues_job_and_remains_visible_until_completion(api_clie
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
     ):
-        article = ingest_raw_text(text="Delete me body", title="Delete Me")
+        article = create_article_from_text(text="Delete me body", title="Delete Me")
 
     with patch("apps.api.views.articles.start_job_in_background"):
         delete_resp = api_client.delete(f"/api/articles/{article['article_id']}")

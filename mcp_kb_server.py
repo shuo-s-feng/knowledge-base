@@ -31,17 +31,22 @@ async def kb_query(query: str, mode: str = "auto", top_k: int = 8) -> str:
 
 
 @mcp.tool()
-async def kb_ingest(text: str, title: str = "", source_type: str = "article", source_uri: str = "") -> str:
-    """Ingest raw text into the knowledge base (async — returns a job ID).
+async def kb_create_article(
+    text: str,
+    title: str = "",
+    source_type: str = "article",
+    source_uri: str = "",
+) -> str:
+    """Create an article in the knowledge base (async — returns a job ID).
 
     Args:
-        text: The content to ingest.
+        text: The article content to store.
         title: Optional title for the content.
         source_type: Content type — article, note, conversation, etc.
         source_uri: Optional source URL.
     """
     async with httpx.AsyncClient(base_url=DJANGO_BASE, timeout=30) as c:
-        r = await c.post("/ingest/raw", json={
+        r = await c.post("/articles", json={
             "text": text,
             "title": title,
             "source_type": source_type,
@@ -56,7 +61,7 @@ async def kb_job_status(job_id: str) -> str:
     """Check the status of an asynchronous job.
 
     Args:
-        job_id: The UUID returned by kb_ingest.
+        job_id: The UUID returned by kb_create_article.
     """
     async with httpx.AsyncClient(base_url=DJANGO_BASE, timeout=10) as c:
         r = await c.get(f"/jobs/{job_id}")

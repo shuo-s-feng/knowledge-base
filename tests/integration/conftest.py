@@ -36,8 +36,8 @@ def seeded_notes(db):
             "note_id": "note-api-demo",
             "title": "API Demo",
             "content": (
-                "The API allows you to ingest notes and query the knowledge base. "
-                "Endpoints include /api/ingest/raw and /api/query."
+                "The API allows you to create articles and query the knowledge base. "
+                "Endpoints include /api/articles and /api/query."
             ),
         },
         {

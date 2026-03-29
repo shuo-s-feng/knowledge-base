@@ -1,6 +1,6 @@
 from django.core.management.base import BaseCommand
 
-from apps.jobs.services.ingest_worker import build_query_service
+from apps.retrieval.services.factory import build_query_service
 
 
 class Command(BaseCommand):

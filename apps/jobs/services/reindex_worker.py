@@ -74,14 +74,14 @@ def run_reindex(note_id: str) -> None:
         )
 
     # Re-index vectors
-    from apps.jobs.services.ingest_worker import _index_vectors
+    from apps.notes.services.indexing import index_note_vectors
 
-    _index_vectors(note_id, note, chunks, config)
+    index_note_vectors(note_id, note, chunks, config)
 
     # Re-index graph
-    from apps.jobs.services.ingest_worker import _index_graph
+    from apps.notes.services.indexing import index_note_graph
 
-    _index_graph(note_id, note, chunks, config)
+    index_note_graph(note_id, note, chunks, config)
 
     # Update note record
     note.content_hash = new_hash

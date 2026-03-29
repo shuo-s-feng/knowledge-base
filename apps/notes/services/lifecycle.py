@@ -174,10 +174,10 @@ def update_note(
             )
 
         # Re-index vectors and graph
-        from apps.jobs.services.ingest_worker import _index_graph, _index_vectors
+        from apps.notes.services.indexing import index_note_graph, index_note_vectors
 
-        _index_vectors(note_id, note, chunks, config)
-        _index_graph(note_id, note, chunks, config)
+        index_note_vectors(note_id, note, chunks, config)
+        index_note_graph(note_id, note, chunks, config)
 
         note.indexed_at = dj_timezone.now()
 

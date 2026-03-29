@@ -1,6 +1,17 @@
 from __future__ import annotations
 
+from apps.notes.services.article_creation import create_article_from_text
 from apps.notes.services.article_lifecycle import delete_article, update_article
+
+
+def execute_create_article_job(payload: dict) -> dict:
+    return create_article_from_text(
+        text=payload["text"],
+        title=payload.get("title", ""),
+        source_uri=payload.get("source_uri", ""),
+        source_type=payload.get("source_type", "article"),
+        article_id=payload.get("article_id"),
+    )
 
 
 def execute_update_article_job(payload: dict) -> dict:
