@@ -7,6 +7,10 @@ import logging
 from apps.core.config import get_kb_config
 from apps.core.errors import DuplicateContentError
 from apps.notes.models import Article
+from apps.notes.services.article_snapshots import (
+    delete_article_snapshot_for_article,
+    ensure_article_snapshot,
+)
 from apps.notes.services.dedupe import article_note_ids, find_article_by_hash
 from apps.notes.services.lifecycle import delete_note
 from apps.notes.services.normalize import normalize_text
@@ -20,6 +24,7 @@ def delete_article(article_id: str) -> dict:
     note_ids, deleted_note_ids = _detach_article_notes(article)
 
     _delete_source_node(article.article_id)
+    delete_article_snapshot_for_article(article)
 
     article.delete()
     logger.info("Deleted article %s and all child notes", article_id)
@@ -92,6 +97,7 @@ def update_article(
         if source_uri is not None:
             article.source_uri = next_source_uri
         article.save()
+        ensure_article_snapshot(article)
         note_ids = article_note_ids(article)
 
     logger.info("Updated article %s (text_changed=%s)", article_id, text_changed)

@@ -1,6 +1,6 @@
 # Knowledge Base Demo
 
-Local-first knowledge base built on Django. Canonical content lives as Markdown in `workspace/notes/`, with SQLite for app metadata and optional Neo4j/Qdrant indexes.
+Local-first knowledge base built on Django. Canonical retrieval content lives as atomic Markdown notes in `workspace/notes/`, while full-article snapshots are mirrored to `workspace/articles/`. SQLite stores app metadata and the authoritative `Article.raw_text`, with optional Neo4j/Qdrant indexes.
 
 ## Quick Start
 
@@ -16,6 +16,7 @@ This repo already has a local virtualenv at `.venv/`.
 The demo flow works without Neo4j, Qdrant, or an LLM server. In that mode:
 
 - notes are still written to `workspace/notes/`
+- article snapshots are mirrored to `workspace/articles/`
 - chunk metadata is still stored in SQLite
 - vector indexing is skipped if Qdrant is unavailable
 - query falls back to a local SQLite-backed keyword retriever

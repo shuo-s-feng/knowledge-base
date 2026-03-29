@@ -12,6 +12,7 @@ from apps.jobs.services.job_runner import (
     start_job_in_background,
 )
 from apps.notes.models import Article
+from apps.notes.services.article_snapshots import ensure_article_snapshot
 from apps.notes.services.dedupe import (
     article_note_ids,
     build_ingest_result,
@@ -65,6 +66,7 @@ class ArticleListView(APIView):
         )
 
         if existing_article is not None and existing_article.notes.exists():
+            ensure_article_snapshot(existing_article)
             note_ids = article_note_ids(existing_article)
             result = build_ingest_result(
                 article_id=existing_article.article_id,

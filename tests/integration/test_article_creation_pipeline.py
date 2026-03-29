@@ -38,6 +38,7 @@ def test_create_article_creates_note_and_chunks(kb_config_override):
     article = Article.objects.get(pk=result["article_id"])
     assert article.title != ""
     assert article.raw_text == _SAMPLE_TEXT
+    assert article.article_path
     assert article.notes.count() == len(note_ids)
 
     note = NoteFile.objects.get(note_id=note_ids[0])
@@ -55,3 +56,7 @@ def test_create_article_creates_note_and_chunks(kb_config_override):
     assert filepath.exists(), f"Note file not found at {filepath}"
     content = filepath.read_text(encoding="utf-8")
     assert "knowledge graphs" in content.lower()
+
+    article_path = Path(article.article_path)
+    assert article_path.exists(), f"Article snapshot not found at {article_path}"
+    assert _SAMPLE_TEXT in article_path.read_text(encoding="utf-8")

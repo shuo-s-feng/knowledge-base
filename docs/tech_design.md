@@ -71,7 +71,7 @@ Therefore:
 
 ### 4.1 Canonical storage
 
-Use filesystem Markdown notes under a repo-like workspace directory.
+Use filesystem Markdown notes under a repo-like workspace directory for canonical retrieval units, plus system-managed full-article snapshots for local backup and auditability.
 
 Example:
 
@@ -81,6 +81,9 @@ workspace/
     2026/
       2026-03-24-graph-rag-intro.md
       2026-03-24-world-model-layer-3.md
+  articles/
+    2026/
+      article_01HQY8....md
   inbox/
     raw-paste-001.md
   cache/
@@ -99,6 +102,8 @@ Each canonical note must have:
 * language
 * status (`active`, `superseded`, `draft`, `archived`)
 * optional `supersedes` references
+
+Raw article bodies are also stored on the `Article` record in SQLite and mirrored to `workspace/articles/` as system-managed snapshots. Those snapshots are not an editable source of truth for ingestion.
 
 ### 4.2 Derived indexes
 

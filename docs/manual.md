@@ -2,9 +2,9 @@
 
 ## Overview
 
-A local-first knowledge base that stores notes as Markdown files, indexes them into vector (Qdrant) and graph (Neo4j) databases, and answers questions by composing synthesized articles with provenance.
+A local-first knowledge base that stores atomic notes as Markdown files, mirrors full-article snapshots to the local workspace, indexes note content into vector (Qdrant) and graph (Neo4j) databases, and answers questions by composing synthesized articles with provenance.
 
-**Key principle:** Markdown is the source of truth. Neo4j and Qdrant are derived indexes that can be rebuilt at any time.
+**Key principle:** Atomic note Markdown is the retrieval source of truth. Full article bodies remain authoritative in SQLite and are mirrored to `workspace/articles/` as system-managed snapshots. Neo4j and Qdrant are derived indexes that can be rebuilt at any time.
 
 ---
 

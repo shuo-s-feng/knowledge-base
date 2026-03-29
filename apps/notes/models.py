@@ -12,6 +12,7 @@ class Article(models.Model):
     article_id = models.CharField(max_length=64, primary_key=True)
     title = models.CharField(max_length=512)
     raw_text = models.TextField()
+    article_path = models.CharField(max_length=512, null=True, blank=True)
     content_hash = models.CharField(max_length=64, db_index=True)
     language = models.CharField(max_length=10, default="en")
     source_type = models.CharField(max_length=50, blank=True, default="")

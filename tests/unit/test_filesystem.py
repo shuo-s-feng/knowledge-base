@@ -1,10 +1,15 @@
+from datetime import datetime, timezone
+
 import pytest
 
 from apps.notes.services.filesystem import (
     compute_content_hash,
+    delete_article_snapshot,
     generate_note_id,
     list_notes,
+    load_article_snapshot,
     load_note,
+    save_article_snapshot,
     save_note,
 )
 
@@ -83,3 +88,79 @@ def test_list_notes(tmp_workspace):
 def test_list_notes_empty(tmp_workspace):
     notes = list_notes(tmp_workspace)
     assert notes == []
+
+
+def test_save_article_snapshot_roundtrip(tmp_workspace):
+    created_at = datetime(2025, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+    updated_at = datetime(2025, 1, 2, 6, 7, 8, tzinfo=timezone.utc)
+
+    path = save_article_snapshot(
+        article_id="article_123",
+        title="Snapshot Title",
+        body="# Article\n\nSnapshot body",
+        created_at=created_at,
+        updated_at=updated_at,
+        source_type="article",
+        source_uri="https://example.com/article",
+        language="en",
+        tags=["snapshot"],
+        status="active",
+        workspace_path=tmp_workspace,
+    )
+
+    assert path.exists()
+    assert path == tmp_workspace / "articles" / "2025" / "article_123.md"
+
+    meta, body = load_article_snapshot(path)
+    assert meta["article_id"] == "article_123"
+    assert meta["title"] == "Snapshot Title"
+    assert meta["source_uri"] == "https://example.com/article"
+    assert meta["tags"] == ["snapshot"]
+    assert meta["created_at"] == created_at.isoformat()
+    assert meta["updated_at"] == updated_at.isoformat()
+    assert "Snapshot body" in body
+
+
+def test_save_article_snapshot_rewrites_existing_path(tmp_workspace):
+    original_path = save_article_snapshot(
+        article_id="article_123",
+        title="Original",
+        body="First body",
+        created_at=datetime(2025, 1, 2, tzinfo=timezone.utc),
+        updated_at=datetime(2025, 1, 2, 1, tzinfo=timezone.utc),
+        workspace_path=tmp_workspace,
+    )
+
+    rewritten_path = save_article_snapshot(
+        article_id="article_123",
+        title="Updated",
+        body="Second body",
+        created_at=datetime(2025, 1, 2, tzinfo=timezone.utc),
+        updated_at=datetime(2025, 1, 3, tzinfo=timezone.utc),
+        article_path=original_path,
+        workspace_path=tmp_workspace,
+    )
+
+    assert rewritten_path == original_path
+
+    meta, body = load_article_snapshot(rewritten_path)
+    assert meta["title"] == "Updated"
+    assert meta["updated_at"] == datetime(2025, 1, 3, tzinfo=timezone.utc).isoformat()
+    assert body == "Second body"
+
+
+def test_delete_article_snapshot_ignores_missing_file(tmp_workspace):
+    path = save_article_snapshot(
+        article_id="article_123",
+        title="Delete Me",
+        body="body",
+        created_at=datetime(2025, 1, 2, tzinfo=timezone.utc),
+        workspace_path=tmp_workspace,
+    )
+
+    assert path.exists()
+
+    delete_article_snapshot(path)
+    assert not path.exists()
+
+    delete_article_snapshot(path)

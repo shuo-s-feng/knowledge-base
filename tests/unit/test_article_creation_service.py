@@ -1,5 +1,6 @@
 """Tests for article creation services and job execution."""
 
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -28,6 +29,13 @@ def test_create_article_creates_note_record(kb_config_override):
 
     note_ids = result["note_ids"]
     assert len(note_ids) >= 1
+    article = Article.objects.get(pk=result["article_id"])
+    assert article.article_path
+    article_path = Path(article.article_path)
+    assert article_path.exists()
+    assert article_path.name == f"{article.article_id}.md"
+    assert article.raw_text in article_path.read_text(encoding="utf-8")
+
     note = NoteFile.objects.get(note_id=note_ids[0])
     assert note.title != ""
     assert note.status == "active"
@@ -140,6 +148,10 @@ def test_duplicate_article_creation_returns_existing_and_skips_new_writes(kb_con
         patch(_PATCH_LLM, return_value=None),
     ):
         first = create_article_from_text(text=_SAMPLE_TEXT, title="Deduped Article")
+        article = Article.objects.get(pk=first["article_id"])
+        snapshot_path = Path(article.article_path)
+        snapshot_path.unlink()
+        Article.objects.filter(pk=article.pk).update(article_path=None)
         second = create_article_from_text(text=f"\n{_SAMPLE_TEXT}\n\n", title="Deduped Article")
 
     assert second["article_id"] == first["article_id"]
@@ -151,6 +163,12 @@ def test_duplicate_article_creation_returns_existing_and_skips_new_writes(kb_con
     assert NoteFile.objects.count() == 1
     assert mock_vectors.call_count == 1
     assert mock_graph.call_count == 1
+
+    article.refresh_from_db()
+    assert article.article_path
+    restored_path = Path(article.article_path)
+    assert restored_path.exists()
+    assert article.raw_text in restored_path.read_text(encoding="utf-8")
 
 
 @pytest.mark.django_db

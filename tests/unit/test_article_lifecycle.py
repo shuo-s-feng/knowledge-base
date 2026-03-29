@@ -1,5 +1,6 @@
 """Tests for article lifecycle operations."""
 
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -51,6 +52,8 @@ def test_delete_article_cascades(kb_config_override):
 
     # Verify data exists
     article = Article.objects.get(pk=article_id)
+    article_path = Path(article.article_path)
+    assert article_path.exists()
     assert article.notes.count() >= 1
     assert ChunkRecord.objects.filter(note_id__in=note_ids).count() >= 1
 
@@ -66,6 +69,7 @@ def test_delete_article_cascades(kb_config_override):
     assert delete_result["deleted"] is True
     assert delete_result["note_ids"] == note_ids
     assert sorted(delete_result["deleted_note_ids"]) == sorted(note_ids)
+    assert not article_path.exists()
 
 
 @pytest.mark.django_db
@@ -74,15 +78,25 @@ def test_update_article_metadata_only(kb_config_override):
     result = _ingest_article()
     article_id = result["article_id"]
     original_note_ids = result["note_ids"]
+    article_before = Article.objects.get(pk=article_id)
+    original_path = article_before.article_path
 
     update_result = update_article(article_id, title="New Title", tags=["updated"])
     article = Article.objects.get(pk=article_id)
 
     assert article.title == "New Title"
     assert article.tags == ["updated"]
+    assert article.article_path == original_path
     assert update_result["text_changed"] is False
     assert update_result["note_ids"] == original_note_ids
     assert article.notes.count() == len(original_note_ids)
+
+    snapshot = Path(article.article_path)
+    assert snapshot.exists()
+    snapshot_text = snapshot.read_text(encoding="utf-8")
+    assert "title: New Title" in snapshot_text
+    assert "tags:" in snapshot_text
+    assert "- updated" in snapshot_text
 
 
 @pytest.mark.django_db
@@ -91,6 +105,7 @@ def test_update_article_with_new_text(kb_config_override):
     result = _ingest_article()
     article_id = result["article_id"]
     old_note_ids = result["note_ids"]
+    original_path = Article.objects.get(pk=article_id).article_path
 
     with (
         patch(_PATCH_VECTORS),
@@ -105,8 +120,12 @@ def test_update_article_with_new_text(kb_config_override):
     article = Article.objects.get(pk=article_id)
 
     assert article.raw_text == "Completely new content about machine learning."
+    assert article.article_path == original_path
     assert update_result["text_changed"] is True
     assert update_result["note_ids"] == [note.note_id for note in article.notes.all()]
+    snapshot = Path(article.article_path)
+    assert snapshot.exists()
+    assert "Completely new content about machine learning." in snapshot.read_text(encoding="utf-8")
     # Old notes should be deleted
     for nid in old_note_ids:
         assert not NoteFile.objects.filter(pk=nid).exists()
@@ -170,3 +189,23 @@ def test_update_collisions_raise_duplicate_errors(kb_config_override):
     first_note_id = first["note_ids"][0]
     with pytest.raises(DuplicateContentError):
         update_note(first_note_id, body="Second unique article")
+
+
+@pytest.mark.django_db
+def test_update_article_backfills_missing_snapshot(kb_config_override):
+    result = _ingest_article()
+    article = Article.objects.get(pk=result["article_id"])
+    missing_path = Path(article.article_path)
+    missing_path.unlink()
+    Article.objects.filter(pk=article.pk).update(article_path=None)
+    article.refresh_from_db()
+
+    update_article(article.article_id, title="Backfilled Title")
+
+    article.refresh_from_db()
+    assert article.article_path
+    restored_path = Path(article.article_path)
+    assert restored_path.exists()
+    restored_text = restored_path.read_text(encoding="utf-8")
+    assert "title: Backfilled Title" in restored_text
+    assert _SAMPLE_TEXT in restored_text

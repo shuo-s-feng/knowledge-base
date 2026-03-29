@@ -1,5 +1,6 @@
 """Tests for API views (query, article creation, and article mutations)."""
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -7,7 +8,7 @@ from rest_framework.test import APIClient
 
 from apps.core.errors import DuplicateContentError
 from apps.jobs.services.job_runner import run_job
-from apps.notes.models import NoteFile
+from apps.notes.models import Article, NoteFile
 from apps.notes.services.article_creation import create_article_from_text
 from apps.notes.services.atomic_splitter import NoteDraft
 from apps.retrieval.services.query_service import QueryResponse
@@ -103,6 +104,12 @@ def test_duplicate_article_creation_returns_existing_ids_and_job_result(api_clie
         patch(_PATCH_LLM, return_value=None),
     ):
         result = create_article_from_text(text="Duplicate body", title="Duplicate")
+        article = Article.objects.get(pk=result["article_id"])
+
+    snapshot_path = Path(article.article_path)
+    snapshot_path.unlink()
+    article.article_path = None
+    article.save(update_fields=["article_path"])
 
     resp = api_client.post(
         "/api/articles",
@@ -123,6 +130,12 @@ def test_duplicate_article_creation_returns_existing_ids_and_job_result(api_clie
     assert job_data["job_type"] == "create_article"
     assert job_data["result"]["deduplicated"] is True
     assert job_data["result"]["note_ids"] == result["note_ids"]
+
+    article.refresh_from_db()
+    assert article.article_path
+    restored_path = Path(article.article_path)
+    assert restored_path.exists()
+    assert "Duplicate body" in restored_path.read_text(encoding="utf-8")
 
 
 @pytest.mark.django_db

@@ -19,6 +19,7 @@ from apps.notes.services.dedupe import (
     link_article_note,
     linked_note_by_hash,
 )
+from apps.notes.services.article_snapshots import ensure_article_snapshot
 from apps.notes.services.filesystem import generate_article_id, generate_note_id, save_note
 from apps.notes.services.indexing import (
     index_note_graph,
@@ -83,6 +84,7 @@ def create_article_from_text(
         else:
             article_reused = True
             if article_has_all_note_hashes(article, note_hashes):
+                ensure_article_snapshot(article)
                 existing_note_ids = _resolve_note_ids(article, prepared_drafts)
                 return build_ingest_result(
                     article_id=article.article_id,
@@ -90,6 +92,8 @@ def create_article_from_text(
                     reused_note_ids=existing_note_ids,
                     deduplicated=True,
                 )
+
+    ensure_article_snapshot(article)
 
     note_ids: list[str] = []
     created_note_ids: list[str] = []
