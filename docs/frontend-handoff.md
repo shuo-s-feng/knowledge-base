@@ -1,6 +1,6 @@
 # Knowledge Base — Frontend Developer Handoff
 
-**Date:** March 28, 2026
+**Date:** March 29, 2026
 **Status:** API-only backend, no UI yet
 
 ---
@@ -13,7 +13,8 @@
 4. [Frontend Integration Notes](#4-frontend-integration-notes)
 5. [Suggested UI Screens](#5-suggested-ui-screens)
 6. [Running the Backend Locally](#6-running-the-backend-locally)
-7. [Open Questions / Decisions Needed](#7-open-questions--decisions-needed)
+7. [MCP Server (Claude Code Integration)](#7-mcp-server-claude-code-integration)
+8. [Open Questions / Decisions Needed](#8-open-questions--decisions-needed)
 
 ---
 
@@ -38,7 +39,7 @@ A local-first knowledge base system built on Django that stores canonical conten
 
 ## 2. API Endpoints
 
-All ingestion endpoints are **asynchronous** — they return `202 Accepted` with a `job_id` for polling.
+All ingestion endpoints are **truly asynchronous** — they return `202 Accepted` immediately with a `job_id`. Ingestion runs in a background thread; poll `GET /api/jobs/{job_id}` to track progress.
 
 ### POST /api/ingest/raw
 
@@ -61,6 +62,8 @@ Ingest raw text content.
   "status": "queued"
 }
 ```
+
+> **Note:** The response returns immediately. The `status` will always be `"queued"` at this point. Poll `GET /api/jobs/{job_id}` to wait for `"completed"` or `"failed"`.
 
 ### POST /api/ingest/file
 
@@ -171,6 +174,39 @@ Fetch a single note with full content.
   "body": "# Full markdown content here..."
 }
 ```
+
+### PUT /api/notes/{note_id}
+
+Update a note's content and/or metadata. Only provided fields are updated. If `body` changes, the note is re-chunked and re-indexed in Qdrant and Neo4j.
+
+**Request (JSON):**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `title` | string | No | New title |
+| `body` | string | No | New Markdown body content |
+| `tags` | array | No | New tags list |
+| `status` | string | No | `active`, `archived`, `superseded`, `draft` |
+| `source_type` | string | No | New source type |
+| `source_uri` | string | No | New source URI |
+
+**Response (200):**
+
+```json
+{
+  "note_id": "note_01HQY8J0P8K2QGJY8B4E2W7R4A",
+  "title": "Updated Title",
+  "status": "active",
+  "tags": ["updated-tag"],
+  "updated_at": "ISO datetime"
+}
+```
+
+### DELETE /api/notes/{note_id}
+
+Delete a note and all associated data (filesystem file, DB records, Qdrant vectors, Neo4j graph nodes).
+
+**Response:** `204 No Content`
 
 ### POST /api/reindex/{note_id}
 
@@ -363,7 +399,33 @@ python manage.py runserver 127.0.0.1:8000
 
 ---
 
-## 7. Open Questions / Decisions Needed
+## 7. MCP Server (Claude Code Integration)
+
+An MCP (Model Context Protocol) stdio server is available at `mcp_kb_server.py` in the project root. It exposes the knowledge base as tools for Claude Code.
+
+### Available Tools
+
+| MCP Tool | Maps to | Description |
+|----------|---------|-------------|
+| `kb_query` | `POST /api/query` | Search with a natural-language question |
+| `kb_ingest` | `POST /api/ingest/raw` | Ingest text (returns job ID) |
+| `kb_job_status` | `GET /api/jobs/{job_id}` | Poll ingestion job status |
+| `kb_list_notes` | `GET /api/notes` | List all notes |
+| `kb_get_note` | `GET /api/notes/{note_id}` | Get full note content |
+
+### Setup
+
+The project includes `.mcp.json` which Claude Code auto-discovers. The Django server must be running on port 8000.
+
+```bash
+# Start Django, then launch Claude Code in the project directory
+python manage.py runserver 127.0.0.1:8000
+claude   # tools are auto-available
+```
+
+---
+
+## 8. Open Questions / Decisions Needed
 
 - [x] ~~CORS configuration for frontend dev server origin~~ — Enabled for all origins
 - [ ] Authentication strategy for multi-user (JWT, session-based, or API key?)
