@@ -30,8 +30,7 @@ db.sqlite3
 Thumbs.db
 
 # Project
-workspace/cache/*
-!workspace/cache/.gitkeep
+workspace/
 
 # AI
 .claude
