@@ -23,7 +23,7 @@ The demo flow works without Neo4j, Qdrant, or an LLM server. In that mode:
 Start the API server:
 
 ```bash
-./.venv/bin/python manage.py runserver 127.0.0.1:8011
+./.venv/bin/python manage.py runserver 127.0.0.1:8000
 ```
 
 Create a sample note:
@@ -49,7 +49,7 @@ Query it from the CLI:
 Query it over HTTP:
 
 ```bash
-curl -sS -X POST http://127.0.0.1:8011/api/query \
+curl -sS -X POST http://127.0.0.1:8000/api/query \
   -H 'Content-Type: application/json' \
   -d '{"query":"What is GraphRAG?","mode":"auto","top_k":5}'
 ```
@@ -57,7 +57,7 @@ curl -sS -X POST http://127.0.0.1:8011/api/query \
 Fetch the stored note:
 
 ```bash
-curl -sS http://127.0.0.1:8011/api/notes/<note_id>
+curl -sS http://127.0.0.1:8000/api/notes/<note_id>
 ```
 
 ## Full Stack Mode

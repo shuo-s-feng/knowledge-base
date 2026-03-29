@@ -149,7 +149,7 @@ Shows Qdrant collection names, point counts, and status.
 Start the server:
 
 ```bash
-python manage.py runserver 127.0.0.1:8011
+python manage.py runserver 127.0.0.1:8000
 ```
 
 ### Endpoints
@@ -157,7 +157,7 @@ python manage.py runserver 127.0.0.1:8011
 #### `POST /api/ingest/raw` — Ingest raw text
 
 ```bash
-curl -X POST http://127.0.0.1:8011/api/ingest/raw \
+curl -X POST http://127.0.0.1:8000/api/ingest/raw \
   -H 'Content-Type: application/json' \
   -d '{
     "text": "Your article content here...",
@@ -176,7 +176,7 @@ Response:
 #### `POST /api/ingest/file` — Upload a file
 
 ```bash
-curl -X POST http://127.0.0.1:8011/api/ingest/file \
+curl -X POST http://127.0.0.1:8000/api/ingest/file \
   -F "file=@./my-article.md" \
   -F "source_type=article"
 ```
@@ -184,7 +184,7 @@ curl -X POST http://127.0.0.1:8011/api/ingest/file \
 #### `POST /api/query` — Ask a question
 
 ```bash
-curl -X POST http://127.0.0.1:8011/api/query \
+curl -X POST http://127.0.0.1:8000/api/query \
   -H 'Content-Type: application/json' \
   -d '{"query": "What is GraphRAG?", "mode": "auto", "top_k": 5}'
 ```
@@ -211,7 +211,7 @@ Response:
 #### `GET /api/notes/{note_id}` — Get a note
 
 ```bash
-curl http://127.0.0.1:8011/api/notes/note_abc
+curl http://127.0.0.1:8000/api/notes/note_abc
 ```
 
 Returns note metadata, tags, and full body content.
@@ -219,20 +219,20 @@ Returns note metadata, tags, and full body content.
 #### `GET /api/jobs/{job_id}` — Check job status
 
 ```bash
-curl http://127.0.0.1:8011/api/jobs/abc-123
+curl http://127.0.0.1:8000/api/jobs/abc-123
 ```
 
 #### `POST /api/reindex/{note_id}` — Reindex a single note
 
 ```bash
-curl -X POST http://127.0.0.1:8011/api/reindex/note_abc
+curl -X POST http://127.0.0.1:8000/api/reindex/note_abc
 ```
 
 ---
 
 ## Django Admin
 
-Access the admin interface at `http://127.0.0.1:8011/admin/` to browse and inspect:
+Access the admin interface at `http://127.0.0.1:8000/admin/` to browse and inspect:
 
 - **NoteFile** — all ingested notes with metadata
 - **ChunkRecord** — individual chunks with token counts
