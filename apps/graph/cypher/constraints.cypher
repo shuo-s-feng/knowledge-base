@@ -9,3 +9,6 @@ FOR (e:Entity) REQUIRE e.entity_id IS UNIQUE;
 
 CREATE CONSTRAINT claim_id_unique IF NOT EXISTS
 FOR (c:Claim) REQUIRE c.claim_id IS UNIQUE;
+
+CREATE CONSTRAINT source_id_unique IF NOT EXISTS
+FOR (s:Source) REQUIRE s.source_id IS UNIQUE;

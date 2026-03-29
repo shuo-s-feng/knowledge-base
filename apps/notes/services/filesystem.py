@@ -14,6 +14,11 @@ def generate_note_id() -> str:
     return f"note_{ULID()}"
 
 
+def generate_article_id() -> str:
+    """Generate a new article_id using ULID."""
+    return f"article_{ULID()}"
+
+
 def compute_content_hash(content: str) -> str:
     """Compute SHA-256 hash of content."""
     return hashlib.sha256(content.encode("utf-8")).hexdigest()

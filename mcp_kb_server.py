@@ -143,5 +143,82 @@ async def kb_delete_note(note_id: str) -> str:
         return f"Note {note_id} deleted successfully."
 
 
+# ---------------------------------------------------------------------------
+# Article Tools
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+async def kb_list_articles() -> str:
+    """List all articles in the knowledge base (sorted by most recently updated)."""
+    async with httpx.AsyncClient(base_url=DJANGO_BASE, timeout=30) as c:
+        r = await c.get("/articles")
+        r.raise_for_status()
+        return r.text
+
+
+@mcp.tool()
+async def kb_get_article(article_id: str) -> str:
+    """Get article detail with full text and child notes list.
+
+    Args:
+        article_id: The article identifier (e.g. article_01KM...).
+    """
+    async with httpx.AsyncClient(base_url=DJANGO_BASE, timeout=10) as c:
+        r = await c.get(f"/articles/{article_id}")
+        r.raise_for_status()
+        return r.text
+
+
+@mcp.tool()
+async def kb_update_article(
+    article_id: str,
+    title: str = "",
+    raw_text: str = "",
+    tags: list[str] | None = None,
+    source_type: str = "",
+    source_uri: str = "",
+) -> str:
+    """Update an article. If raw_text changes, all child notes are re-split and re-indexed.
+
+    Args:
+        article_id: The article identifier (e.g. article_01KM...).
+        title: New title (leave empty to keep current).
+        raw_text: New article content (leave empty to keep current).
+        tags: New tags list (omit to keep current).
+        source_type: New source type (leave empty to keep current).
+        source_uri: New source URI (leave empty to keep current).
+    """
+    payload = {}
+    if title:
+        payload["title"] = title
+    if raw_text:
+        payload["raw_text"] = raw_text
+    if tags is not None:
+        payload["tags"] = tags
+    if source_type:
+        payload["source_type"] = source_type
+    if source_uri:
+        payload["source_uri"] = source_uri
+
+    async with httpx.AsyncClient(base_url=DJANGO_BASE, timeout=60) as c:
+        r = await c.put(f"/articles/{article_id}", json=payload)
+        r.raise_for_status()
+        return r.text
+
+
+@mcp.tool()
+async def kb_delete_article(article_id: str) -> str:
+    """Delete an article and all its child notes (cascades to chunks, vectors, graph).
+
+    Args:
+        article_id: The article identifier (e.g. article_01KM...).
+    """
+    async with httpx.AsyncClient(base_url=DJANGO_BASE, timeout=30) as c:
+        r = await c.delete(f"/articles/{article_id}")
+        r.raise_for_status()
+        return f"Article {article_id} deleted successfully."
+
+
 if __name__ == "__main__":
     mcp.run()

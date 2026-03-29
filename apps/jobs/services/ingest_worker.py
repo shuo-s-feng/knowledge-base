@@ -6,11 +6,12 @@ from django.utils import timezone
 
 from apps.core.config import get_kb_config
 from apps.jobs.models import IngestionJob
-from apps.notes.models import ChunkRecord, NoteFile
-from apps.notes.services.atomic_splitter import split_into_atomic_notes
+from apps.notes.models import Article, ChunkRecord, NoteFile
+from apps.notes.services.atomic_splitter import NoteDraft, split_into_atomic_notes
 from apps.notes.services.chunking import chunk_note
 from apps.notes.services.filesystem import (
     compute_content_hash,
+    generate_article_id,
     generate_note_id,
     save_note,
 )
@@ -33,11 +34,14 @@ def run_ingest_job(job_id: str) -> None:
         source_uri = payload.get("source_uri", "")
         source_type = payload.get("source_type", "article")
 
+        article_id = payload.get("article_id")
+
         ingest_raw_text(
             text=text,
             title=title,
             source_uri=source_uri,
             source_type=source_type,
+            article_id=article_id,
         )
 
         job.status = "completed"
@@ -57,10 +61,11 @@ def ingest_raw_text(
     title: str = "",
     source_uri: str = "",
     source_type: str = "article",
-) -> list[str]:
+    article_id: str | None = None,
+) -> dict:
     """Full ingestion pipeline: normalize -> split -> chunk -> embed -> index.
 
-    Returns list of created note_ids.
+    Returns {"article_id": str, "note_ids": list[str]}.
     """
     config = get_kb_config()
 
@@ -69,72 +74,116 @@ def ingest_raw_text(
         text, source_uri=source_uri, source_type=source_type, title=title,
     )
 
+    resolved_title = title or normalized["title"]
+
+    # Create or fetch Article record
+    if article_id:
+        article = Article.objects.get(pk=article_id)
+    else:
+        article_id = generate_article_id()
+        article = Article.objects.create(
+            article_id=article_id,
+            title=resolved_title,
+            raw_text=text,
+            content_hash=compute_content_hash(text),
+            language=normalized["language"],
+            source_type=source_type,
+            source_uri=source_uri,
+        )
+
     # Stage C: Atomic note split (falls back to single note without LLM)
     llm_service = _get_llm_service_optional()
     drafts = split_into_atomic_notes(normalized["body"], llm_service=llm_service)
 
     note_ids = []
     for draft in drafts:
-        note_id = generate_note_id()
-
-        # Stage: Save canonical Markdown
-        filepath = save_note(
-            note_id=note_id,
-            title=draft.title or normalized["title"],
-            body=draft.body,
+        note_id = _create_note_from_draft(
+            draft=draft,
+            article=article,
+            normalized=normalized,
             source_type=source_type,
             source_uri=source_uri,
-            language=normalized["language"],
-            tags=draft.tags,
+            config=config,
+        )
+        note_ids.append(note_id)
+
+    return {"article_id": article_id, "note_ids": note_ids}
+
+
+def _create_note_from_draft(
+    draft: NoteDraft,
+    article: Article,
+    normalized: dict,
+    source_type: str,
+    source_uri: str,
+    config=None,
+) -> str:
+    """Create a single note from a draft: save file, DB record, chunk, index.
+
+    Returns the note_id.
+    """
+    if config is None:
+        config = get_kb_config()
+
+    note_id = generate_note_id()
+
+    # Save canonical Markdown
+    filepath = save_note(
+        note_id=note_id,
+        title=draft.title or normalized["title"],
+        body=draft.body,
+        source_type=source_type,
+        source_uri=source_uri,
+        language=normalized["language"],
+        tags=draft.tags,
+    )
+
+    content_hash = compute_content_hash(draft.body)
+
+    # Register in Django ORM
+    note_record = NoteFile.objects.update_or_create(
+        note_id=note_id,
+        defaults={
+            "path": str(filepath),
+            "content_hash": content_hash,
+            "title": draft.title or normalized["title"],
+            "language": normalized["language"],
+            "status": "active",
+            "source_type": source_type,
+            "source_uri": source_uri,
+            "tags": draft.tags,
+            "article": article,
+        },
+    )[0]
+
+    # Chunk
+    chunks = chunk_note(note_id, draft.body, title=draft.title)
+
+    # Save chunk records
+    for chunk in chunks:
+        ChunkRecord.objects.update_or_create(
+            chunk_id=chunk.chunk_id,
+            defaults={
+                "note": note_record,
+                "chunk_index": chunk.chunk_index,
+                "content": chunk.content,
+                "token_count": chunk.token_count,
+                "content_hash": chunk.content_hash,
+            },
         )
 
-        content_hash = compute_content_hash(draft.body)
+    # Embed + write to Qdrant
+    _index_vectors(note_id, note_record, chunks, config)
 
-        # Register in Django ORM
-        note_record = NoteFile.objects.update_or_create(
-            note_id=note_id,
-            defaults={
-                "path": str(filepath),
-                "content_hash": content_hash,
-                "title": draft.title or normalized["title"],
-                "language": normalized["language"],
-                "status": "active",
-                "source_type": source_type,
-                "source_uri": source_uri,
-                "tags": draft.tags,
-            },
-        )[0]
+    # Graph extraction + write to Neo4j
+    _index_graph(note_id, note_record, chunks, config)
 
-        # Stage D: Chunk
-        chunks = chunk_note(note_id, draft.body, title=draft.title)
+    # Mark indexed
+    note_record.indexed_at = timezone.now()
+    note_record.save()
 
-        # Save chunk records
-        for chunk in chunks:
-            ChunkRecord.objects.update_or_create(
-                chunk_id=chunk.chunk_id,
-                defaults={
-                    "note": note_record,
-                    "chunk_index": chunk.chunk_index,
-                    "content": chunk.content,
-                    "token_count": chunk.token_count,
-                    "content_hash": chunk.content_hash,
-                },
-            )
-
-        # Stage E: Embed + Stage G: Write to Qdrant
-        _index_vectors(note_id, note_record, chunks, config)
-
-        # Stage F + G: Graph extraction + write to Neo4j
-        _index_graph(note_id, note_record, chunks, config)
-
-        # Stage H: Mark indexed
-        note_record.indexed_at = timezone.now()
-        note_record.save()
-
-        note_ids.append(note_id)
-        logger.info("Ingested note %s: %s (%d chunks)", note_id, draft.title, len(chunks))
-
-    return note_ids
+    logger.info("Ingested note %s: %s (%d chunks)", note_id, draft.title, len(chunks))
+    return note_id
 
 
 def _index_vectors(note_id, note_record, chunks, config):
@@ -200,6 +249,7 @@ def _index_graph(note_id, note_record, chunks, config):
     try:
         from apps.graph.services.neo4j_client import Neo4jAdapter
         from apps.graph.services.schema import ensure_schema
+        from apps.graph.services.writer import link_note_source
         from apps.graph.services.writer import upsert_chunks as graph_upsert_chunks
         from apps.graph.services.writer import upsert_note
 
@@ -236,8 +286,15 @@ def _index_graph(note_id, note_record, chunks, config):
         ]
         graph_upsert_chunks(adapter, note_id, chunk_dicts)
 
-        # Entity extraction would go here with LLM
-        # For MVP, we skip automatic entity extraction unless LLM is available
+        # Link note to its source article in the graph
+        if note_record.article_id:
+            link_note_source(adapter, note_id, {
+                "source_id": note_record.article_id,
+                "uri": note_record.source_uri,
+                "source_type": note_record.source_type,
+                "title": note_record.article.title if note_record.article else "",
+            })
+
         _extract_and_index_entities(adapter, note_id, chunks, config)
 
         adapter.close()

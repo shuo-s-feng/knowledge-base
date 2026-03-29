@@ -59,6 +59,13 @@ class JobStatusSerializer(serializers.Serializer):
     finished_at = serializers.DateTimeField(allow_null=True)
 
 
+class IngestArticleSerializer(serializers.Serializer):
+    text = serializers.CharField()
+    title = serializers.CharField(required=False, default="")
+    source_uri = serializers.CharField(required=False, default="")
+    source_type = serializers.CharField(required=False, default="article")
+
+
 class NoteSerializer(serializers.Serializer):
     note_id = serializers.CharField()
     title = serializers.CharField()
