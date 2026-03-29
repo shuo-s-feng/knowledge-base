@@ -175,6 +175,110 @@ Fetch a single note with full content.
 }
 ```
 
+### GET /api/articles
+
+List all articles (metadata only, no raw_text).
+
+**Response (200):**
+
+```json
+[
+  {
+    "article_id": "article_01HQY...",
+    "title": "GraphRAG Overview",
+    "language": "en",
+    "status": "active",
+    "source_type": "article",
+    "source_uri": "https://...",
+    "tags": [],
+    "note_count": 3,
+    "created_at": "ISO datetime",
+    "updated_at": "ISO datetime"
+  }
+]
+```
+
+### POST /api/articles
+
+Create an article and trigger async ingestion (split into notes).
+
+**Request (JSON):**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `text` | string | Yes | Raw article content |
+| `title` | string | No | Override auto-detected title |
+| `source_uri` | string | No | Source URL for provenance |
+| `source_type` | string | No | Default: `"article"` |
+
+**Response (202):**
+
+```json
+{
+  "article_id": "article_01HQY...",
+  "job_id": "uuid-string",
+  "status": "queued"
+}
+```
+
+### GET /api/articles/{article_id}
+
+Fetch article detail with child notes list.
+
+**Response (200):**
+
+```json
+{
+  "article_id": "article_01HQY...",
+  "title": "GraphRAG Overview",
+  "raw_text": "Full original article text...",
+  "language": "en",
+  "status": "active",
+  "source_type": "article",
+  "source_uri": "https://...",
+  "tags": [],
+  "note_count": 3,
+  "notes": [
+    { "note_id": "note_01HQY...", "title": "...", "status": "active" }
+  ],
+  "created_at": "ISO datetime",
+  "updated_at": "ISO datetime"
+}
+```
+
+### PUT /api/articles/{article_id}
+
+Update an article. If `raw_text` changes, all child notes are deleted and re-split (async 202). Metadata-only updates return 200.
+
+**Request (JSON):**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `title` | string | No | New title |
+| `raw_text` | string | No | New article content (triggers re-split) |
+| `tags` | array | No | New tags list |
+| `source_type` | string | No | New source type |
+| `source_uri` | string | No | New source URI |
+
+**Response (200 or 202):**
+
+```json
+{
+  "article_id": "article_01HQY...",
+  "title": "Updated Title",
+  "status": "active",
+  "tags": [],
+  "updated_at": "ISO datetime",
+  "job_id": "uuid (only if raw_text changed)"
+}
+```
+
+### DELETE /api/articles/{article_id}
+
+Delete an article and cascade-delete all child notes (filesystem, DB, Qdrant, Neo4j).
+
+**Response:** `204 No Content`
+
 ### PUT /api/notes/{note_id}
 
 Update a note's content and/or metadata. Only provided fields are updated. If `body` changes, the note is re-chunked and re-indexed in Qdrant and Neo4j.
@@ -412,6 +516,12 @@ An MCP (Model Context Protocol) stdio server is available at `mcp_kb_server.py` 
 | `kb_job_status` | `GET /api/jobs/{job_id}` | Poll ingestion job status |
 | `kb_list_notes` | `GET /api/notes` | List all notes |
 | `kb_get_note` | `GET /api/notes/{note_id}` | Get full note content |
+| `kb_update_note` | `PUT /api/notes/{note_id}` | Update note content/metadata |
+| `kb_delete_note` | `DELETE /api/notes/{note_id}` | Delete note and associated data |
+| `kb_list_articles` | `GET /api/articles` | List all articles |
+| `kb_get_article` | `GET /api/articles/{article_id}` | Get article with child notes |
+| `kb_update_article` | `PUT /api/articles/{article_id}` | Update article (re-splits if text changes) |
+| `kb_delete_article` | `DELETE /api/articles/{article_id}` | Delete article + all child notes |
 
 ### Setup
 

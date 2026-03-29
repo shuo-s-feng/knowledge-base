@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from apps.jobs.services.ingest_worker import ingest_raw_text
-from apps.notes.models import ChunkRecord, NoteFile
+from apps.notes.models import Article, ChunkRecord, NoteFile
 
 
 _PATCH_VECTORS = "apps.jobs.services.ingest_worker._index_vectors"
@@ -27,13 +27,20 @@ def test_ingest_creates_note_and_chunks(kb_config_override):
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
     ):
-        note_ids = ingest_raw_text(
+        result = ingest_raw_text(
             text=_SAMPLE_TEXT,
             title="Integration Ingest Test",
             source_type="article",
         )
 
+    note_ids = result["note_ids"]
     assert len(note_ids) >= 1
+
+    # Verify Article exists and links to notes
+    article = Article.objects.get(pk=result["article_id"])
+    assert article.title != ""
+    assert article.raw_text == _SAMPLE_TEXT
+    assert article.notes.count() == len(note_ids)
 
     # Verify NoteFile exists
     note = NoteFile.objects.get(note_id=note_ids[0])

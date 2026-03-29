@@ -24,8 +24,9 @@ def test_ingest_creates_note_record(kb_config_override):
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
     ):
-        note_ids = ingest_raw_text(text=_SAMPLE_TEXT, title="Test Note")
+        result = ingest_raw_text(text=_SAMPLE_TEXT, title="Test Note")
 
+    note_ids = result["note_ids"]
     assert len(note_ids) >= 1
     note = NoteFile.objects.get(note_id=note_ids[0])
     # When LLM is None, atomic_splitter extracts title from first line of text
@@ -41,9 +42,9 @@ def test_ingest_creates_chunk_records(kb_config_override):
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
     ):
-        note_ids = ingest_raw_text(text=_SAMPLE_TEXT, title="Chunk Test")
+        result = ingest_raw_text(text=_SAMPLE_TEXT, title="Chunk Test")
 
-    note = NoteFile.objects.get(note_id=note_ids[0])
+    note = NoteFile.objects.get(note_id=result["note_ids"][0])
     chunks = ChunkRecord.objects.filter(note=note)
     assert chunks.count() >= 1
     for chunk in chunks:
@@ -59,13 +60,17 @@ def test_ingest_returns_note_ids(kb_config_override):
         patch(_PATCH_GRAPH),
         patch(_PATCH_LLM, return_value=None),
     ):
-        note_ids = ingest_raw_text(text=_SAMPLE_TEXT, title="ID Test")
+        result = ingest_raw_text(text=_SAMPLE_TEXT, title="ID Test")
 
+    assert isinstance(result, dict)
+    assert "article_id" in result
+    assert result["article_id"].startswith("article_")
+    note_ids = result["note_ids"]
     assert isinstance(note_ids, list)
     assert len(note_ids) >= 1
     for nid in note_ids:
         assert isinstance(nid, str)
-        assert len(nid) > 0
+        assert nid.startswith("note_")
 
 
 @pytest.mark.django_db
