@@ -1,17 +1,17 @@
 import logging
-import threading
 
-from django.db import close_old_connections
-from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.api.serializers import IngestArticleSerializer
-from apps.core.errors import DuplicateContentError
 from apps.jobs.models import IngestionJob
+from apps.jobs.services.job_runner import (
+    create_completed_job,
+    find_active_article_mutation_job,
+    start_job_in_background,
+)
 from apps.notes.models import Article
-from apps.notes.services.article_lifecycle import delete_article, update_article
 from apps.notes.services.dedupe import (
     article_note_ids,
     build_ingest_result,
@@ -20,31 +20,6 @@ from apps.notes.services.dedupe import (
 from apps.notes.services.filesystem import generate_article_id
 
 logger = logging.getLogger("apps.api")
-
-
-def _run_ingest_in_background(job_id: str) -> None:
-    """Run ingestion in a background thread with proper DB connection handling."""
-    try:
-        close_old_connections()
-        from apps.jobs.services.ingest_worker import run_ingest_job
-
-        run_ingest_job(job_id)
-    except Exception:
-        logger.exception("Background ingestion failed for job %s", job_id)
-    finally:
-        close_old_connections()
-
-
-def _create_completed_ingest_job(payload: dict, result: dict) -> IngestionJob:
-    now = timezone.now()
-    return IngestionJob.objects.create(
-        job_type="ingest_raw",
-        status="completed",
-        payload_json=payload,
-        result_json=result,
-        started_at=now,
-        finished_at=now,
-    )
 
 
 class ArticleListView(APIView):
@@ -97,7 +72,7 @@ class ArticleListView(APIView):
                 reused_note_ids=note_ids,
                 deduplicated=True,
             )
-            job = _create_completed_ingest_job(payload, result)
+            job = create_completed_job(job_type="ingest_raw", payload=payload, result=result)
             return Response(
                 {
                     "article_id": existing_article.article_id,
@@ -128,11 +103,7 @@ class ArticleListView(APIView):
             payload_json={**payload, "article_id": article_id},
         )
 
-        threading.Thread(
-            target=_run_ingest_in_background,
-            args=(str(job.job_id),),
-            daemon=True,
-        ).start()
+        start_job_in_background(str(job.job_id))
 
         return Response(
             {
@@ -181,52 +152,36 @@ class ArticleDetailView(APIView):
         })
 
     def put(self, request, article_id):
-        """Update article. If raw_text changes, re-ingest as background job (202).
-        Otherwise metadata-only update (200).
-        """
         try:
-            data = request.data
-            article, job_id = update_article(
-                article_id,
-                title=data.get("title"),
-                raw_text=data.get("raw_text"),
-                tags=data.get("tags"),
-                source_type=data.get("source_type"),
-                source_uri=data.get("source_uri"),
-            )
-
-            result = {
-                "article_id": article.article_id,
-                "title": article.title,
-                "status": article.status,
-                "tags": article.tags,
-                "updated_at": article.updated_at.isoformat(),
-            }
-
-            if job_id:
-                # Kick off background re-ingest
-                threading.Thread(
-                    target=_run_ingest_in_background,
-                    args=(job_id,),
-                    daemon=True,
-                ).start()
-                result["job_id"] = job_id
-                return Response(result, status=status.HTTP_202_ACCEPTED)
-
-            return Response(result)
-
+            Article.objects.get(pk=article_id)
         except Article.DoesNotExist:
             return Response(
                 {"error": f"Article {article_id} not found"},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        except DuplicateContentError as e:
+
+        active_job = find_active_article_mutation_job(article_id)
+        if active_job is not None:
+            return _article_mutation_conflict(article_id, active_job)
+
+        try:
+            payload = {"article_id": article_id}
+            for field in ("title", "raw_text", "tags", "source_type", "source_uri"):
+                if field in request.data:
+                    payload[field] = request.data.get(field)
+
+            job = IngestionJob.objects.create(
+                job_type="update_article",
+                payload_json=payload,
+            )
+            start_job_in_background(str(job.job_id))
             return Response(
                 {
-                    "error": str(e),
-                    "conflict": {"entity_type": e.entity_type, "existing_id": e.existing_id},
+                    "article_id": article_id,
+                    "job_id": str(job.job_id),
+                    "status": job.status,
                 },
-                status=status.HTTP_409_CONFLICT,
+                status=status.HTTP_202_ACCEPTED,
             )
         except Exception as e:
             logger.error("Failed to update article %s: %s", article_id, e, exc_info=True)
@@ -237,12 +192,30 @@ class ArticleDetailView(APIView):
 
     def delete(self, request, article_id):
         try:
-            delete_article(article_id)
-            return Response(status=status.HTTP_204_NO_CONTENT)
+            Article.objects.get(pk=article_id)
         except Article.DoesNotExist:
             return Response(
                 {"error": f"Article {article_id} not found"},
                 status=status.HTTP_404_NOT_FOUND,
+            )
+
+        active_job = find_active_article_mutation_job(article_id)
+        if active_job is not None:
+            return _article_mutation_conflict(article_id, active_job)
+
+        try:
+            job = IngestionJob.objects.create(
+                job_type="delete_article",
+                payload_json={"article_id": article_id},
+            )
+            start_job_in_background(str(job.job_id))
+            return Response(
+                {
+                    "article_id": article_id,
+                    "job_id": str(job.job_id),
+                    "status": job.status,
+                },
+                status=status.HTTP_202_ACCEPTED,
             )
         except Exception as e:
             logger.error("Failed to delete article %s: %s", article_id, e, exc_info=True)
@@ -250,3 +223,17 @@ class ArticleDetailView(APIView):
                 {"error": f"Delete failed: {e}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+
+
+def _article_mutation_conflict(article_id: str, job: IngestionJob) -> Response:
+    return Response(
+        {
+            "error": "Article mutation already in progress",
+            "conflict": {
+                "entity_type": "article",
+                "existing_id": article_id,
+                "job_id": str(job.job_id),
+            },
+        },
+        status=status.HTTP_409_CONFLICT,
+    )

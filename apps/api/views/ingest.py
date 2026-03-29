@@ -1,46 +1,15 @@
-import logging
-import threading
-
-from django.db import close_old_connections
-from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.api.serializers import IngestFileSerializer, IngestRawSerializer
 from apps.jobs.models import IngestionJob
+from apps.jobs.services.job_runner import create_completed_job, start_job_in_background
 from apps.notes.services.dedupe import (
     article_note_ids,
     build_ingest_result,
     normalized_article_lookup,
 )
-
-logger = logging.getLogger("apps.api")
-
-
-def _run_ingest_in_background(job_id: str) -> None:
-    """Run ingestion in a background thread with proper DB connection handling."""
-    try:
-        close_old_connections()
-        from apps.jobs.services.ingest_worker import run_ingest_job
-
-        run_ingest_job(job_id)
-    except Exception:
-        logger.exception("Background ingestion failed for job %s", job_id)
-    finally:
-        close_old_connections()
-
-
-def _create_completed_ingest_job(payload: dict, result: dict) -> IngestionJob:
-    now = timezone.now()
-    return IngestionJob.objects.create(
-        job_type="ingest_raw",
-        status="completed",
-        payload_json=payload,
-        result_json=result,
-        started_at=now,
-        finished_at=now,
-    )
 
 
 class IngestRawView(APIView):
@@ -65,7 +34,7 @@ class IngestRawView(APIView):
                 reused_note_ids=note_ids,
                 deduplicated=True,
             )
-            job = _create_completed_ingest_job(payload, result)
+            job = create_completed_job(job_type="ingest_raw", payload=payload, result=result)
             return Response(
                 {
                     "job_id": str(job.job_id),
@@ -82,11 +51,7 @@ class IngestRawView(APIView):
             payload_json=payload,
         )
 
-        threading.Thread(
-            target=_run_ingest_in_background,
-            args=(str(job.job_id),),
-            daemon=True,
-        ).start()
+        start_job_in_background(str(job.job_id))
 
         return Response(
             {"job_id": str(job.job_id), "status": job.status, "deduplicated": False},
@@ -124,7 +89,7 @@ class IngestFileView(APIView):
                 reused_note_ids=note_ids,
                 deduplicated=True,
             )
-            job = _create_completed_ingest_job(payload, result)
+            job = create_completed_job(job_type="ingest_raw", payload=payload, result=result)
             return Response(
                 {
                     "job_id": str(job.job_id),
@@ -141,11 +106,7 @@ class IngestFileView(APIView):
             payload_json=payload,
         )
 
-        threading.Thread(
-            target=_run_ingest_in_background,
-            args=(str(job.job_id),),
-            daemon=True,
-        ).start()
+        start_job_in_background(str(job.job_id))
 
         return Response(
             {"job_id": str(job.job_id), "status": job.status, "deduplicated": False},

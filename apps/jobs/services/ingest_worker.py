@@ -5,7 +5,6 @@ import logging
 from django.utils import timezone
 
 from apps.core.config import get_kb_config
-from apps.jobs.models import IngestionJob
 from apps.notes.models import Article, ChunkRecord, NoteFile
 from apps.notes.services.atomic_splitter import split_into_atomic_notes
 from apps.notes.services.chunking import chunk_note
@@ -30,40 +29,20 @@ logger = logging.getLogger("apps.jobs")
 
 
 def run_ingest_job(job_id: str) -> None:
-    """Execute an ingestion job synchronously."""
-    job = IngestionJob.objects.get(pk=job_id)
-    job.status = "running"
-    job.started_at = timezone.now()
-    job.save()
+    """Backwards-compatible wrapper around the shared job runner."""
+    from apps.jobs.services.job_runner import run_job
 
-    try:
-        payload = job.payload_json
-        text = payload["text"]
-        title = payload.get("title", "")
-        source_uri = payload.get("source_uri", "")
-        source_type = payload.get("source_type", "article")
+    run_job(job_id)
 
-        article_id = payload.get("article_id")
 
-        result = ingest_raw_text(
-            text=text,
-            title=title,
-            source_uri=source_uri,
-            source_type=source_type,
-            article_id=article_id,
-        )
-
-        job.status = "completed"
-        job.result_json = result
-        job.finished_at = timezone.now()
-        job.save()
-    except Exception as e:
-        logger.error("Ingest job %s failed: %s", job_id, e, exc_info=True)
-        job.status = "failed"
-        job.error = str(e)
-        job.finished_at = timezone.now()
-        job.save()
-        raise
+def execute_ingest_job(payload: dict) -> dict:
+    return ingest_raw_text(
+        text=payload["text"],
+        title=payload.get("title", ""),
+        source_uri=payload.get("source_uri", ""),
+        source_type=payload.get("source_type", "article"),
+        article_id=payload.get("article_id"),
+    )
 
 
 def ingest_raw_text(

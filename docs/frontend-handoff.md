@@ -86,9 +86,10 @@ Poll job status.
 ```json
 {
   "job_id": "uuid",
-  "job_type": "ingest_raw | reindex_note | rebuild_graph | rebuild_vectors",
+  "job_type": "ingest_raw | update_article | delete_article | reindex_note | rebuild_graph | rebuild_vectors",
   "status": "queued | running | completed | failed",
   "error": "error message or null",
+  "result": {},
   "created_at": "ISO datetime",
   "started_at": "ISO datetime or null",
   "finished_at": "ISO datetime or null"
@@ -248,36 +249,43 @@ Fetch article detail with child notes list.
 
 ### PUT /api/articles/{article_id}
 
-Update an article. If `raw_text` changes, all child notes are deleted and re-split (async 202). Metadata-only updates return 200.
+Queue an async article update. All valid article updates return `202 Accepted`; poll `GET /api/jobs/{job_id}` for completion.
 
 **Request (JSON):**
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `title` | string | No | New title |
-| `raw_text` | string | No | New article content (triggers re-split) |
+| `raw_text` | string | No | New article content (triggers note rebuild) |
 | `tags` | array | No | New tags list |
 | `source_type` | string | No | New source type |
 | `source_uri` | string | No | New source URI |
 
-**Response (200 or 202):**
+**Response (202):**
 
 ```json
 {
   "article_id": "article_01HQY...",
-  "title": "Updated Title",
-  "status": "active",
-  "tags": [],
-  "updated_at": "ISO datetime",
-  "job_id": "uuid (only if raw_text changed)"
+  "job_id": "uuid-string",
+  "status": "queued"
 }
 ```
 
+Duplicate-content conflicts now surface through the job status endpoint as `status: "failed"` with `result.conflict`.
+
 ### DELETE /api/articles/{article_id}
 
-Delete an article and cascade-delete all child notes (filesystem, DB, Qdrant, Neo4j).
+Queue an async article delete. The article can remain visible in list/detail responses until the delete job completes.
 
-**Response:** `204 No Content`
+**Response (202):**
+
+```json
+{
+  "article_id": "article_01HQY...",
+  "job_id": "uuid-string",
+  "status": "queued"
+}
+```
 
 ### PUT /api/notes/{note_id}
 
@@ -392,9 +400,10 @@ Delete a saved query result.
 | Field | Type | Description |
 |-------|------|-------------|
 | `job_id` | UUID | Primary key |
-| `job_type` | string | `"ingest_raw"` \| `"reindex_note"` \| `"rebuild_graph"` \| `"rebuild_vectors"` |
+| `job_type` | string | `"ingest_raw"` \| `"update_article"` \| `"delete_article"` \| `"reindex_note"` \| `"rebuild_graph"` \| `"rebuild_vectors"` |
 | `status` | string | `"queued"` \| `"running"` \| `"completed"` \| `"failed"` |
 | `error` | string? | Error message if failed |
+| `result` | object | Job-specific result payload or conflict metadata |
 | `created_at` | datetime | When the job was created |
 | `started_at` | datetime? | When processing began |
 | `finished_at` | datetime? | When processing ended |
@@ -513,15 +522,15 @@ An MCP (Model Context Protocol) stdio server is available at `mcp_kb_server.py` 
 |----------|---------|-------------|
 | `kb_query` | `POST /api/query` | Search with a natural-language question |
 | `kb_ingest` | `POST /api/ingest/raw` | Ingest text (returns job ID) |
-| `kb_job_status` | `GET /api/jobs/{job_id}` | Poll ingestion job status |
+| `kb_job_status` | `GET /api/jobs/{job_id}` | Poll async job status |
 | `kb_list_notes` | `GET /api/notes` | List all notes |
 | `kb_get_note` | `GET /api/notes/{note_id}` | Get full note content |
 | `kb_update_note` | `PUT /api/notes/{note_id}` | Update note content/metadata |
 | `kb_delete_note` | `DELETE /api/notes/{note_id}` | Delete note and associated data |
 | `kb_list_articles` | `GET /api/articles` | List all articles |
 | `kb_get_article` | `GET /api/articles/{article_id}` | Get article with child notes |
-| `kb_update_article` | `PUT /api/articles/{article_id}` | Update article (re-splits if text changes) |
-| `kb_delete_article` | `DELETE /api/articles/{article_id}` | Delete article + all child notes |
+| `kb_update_article` | `PUT /api/articles/{article_id}` | Queue article update and return job payload |
+| `kb_delete_article` | `DELETE /api/articles/{article_id}` | Queue article delete and return job payload |
 
 ### Setup
 

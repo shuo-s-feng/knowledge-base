@@ -53,7 +53,7 @@ async def kb_ingest(text: str, title: str = "", source_type: str = "article", so
 
 @mcp.tool()
 async def kb_job_status(job_id: str) -> str:
-    """Check the status of an ingestion job.
+    """Check the status of an asynchronous job.
 
     Args:
         job_id: The UUID returned by kb_ingest.
@@ -179,7 +179,7 @@ async def kb_update_article(
     source_type: str = "",
     source_uri: str = "",
 ) -> str:
-    """Update an article. If raw_text changes, all child notes are re-split and re-indexed.
+    """Queue an async article update and return the job payload.
 
     Args:
         article_id: The article identifier (e.g. article_01KM...).
@@ -209,7 +209,7 @@ async def kb_update_article(
 
 @mcp.tool()
 async def kb_delete_article(article_id: str) -> str:
-    """Delete an article and all its child notes (cascades to chunks, vectors, graph).
+    """Queue an async article delete and return the job payload.
 
     Args:
         article_id: The article identifier (e.g. article_01KM...).
@@ -217,7 +217,7 @@ async def kb_delete_article(article_id: str) -> str:
     async with httpx.AsyncClient(base_url=DJANGO_BASE, timeout=30) as c:
         r = await c.delete(f"/articles/{article_id}")
         r.raise_for_status()
-        return f"Article {article_id} deleted successfully."
+        return r.text
 
 
 if __name__ == "__main__":

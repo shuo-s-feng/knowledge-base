@@ -6,6 +6,8 @@ from django.db import models
 class IngestionJob(models.Model):
     JOB_TYPE_CHOICES = [
         ("ingest_raw", "Ingest Raw Text"),
+        ("update_article", "Update Article"),
+        ("delete_article", "Delete Article"),
         ("reindex_note", "Reindex Note"),
         ("rebuild_graph", "Rebuild Graph"),
         ("rebuild_vectors", "Rebuild Vectors"),

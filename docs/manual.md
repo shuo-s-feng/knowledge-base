@@ -222,6 +222,36 @@ Returns note metadata, tags, and full body content.
 curl http://127.0.0.1:8000/api/jobs/abc-123
 ```
 
+Jobs now include article update and delete operations in addition to raw ingestion.
+
+#### `PUT /api/articles/{article_id}` — Queue an article update
+
+```bash
+curl -X PUT http://127.0.0.1:8000/api/articles/article_abc \
+  -H 'Content-Type: application/json' \
+  -d '{"title": "Renamed article", "tags": ["updated"]}'
+```
+
+Response:
+
+```json
+{"article_id": "article_abc", "job_id": "abc-123", "status": "queued"}
+```
+
+Metadata-only updates are also asynchronous. Duplicate-content conflicts surface through `GET /api/jobs/{job_id}` as failed jobs with `result.conflict`.
+
+#### `DELETE /api/articles/{article_id}` — Queue an article delete
+
+```bash
+curl -X DELETE http://127.0.0.1:8000/api/articles/article_abc
+```
+
+Response:
+
+```json
+{"article_id": "article_abc", "job_id": "abc-124", "status": "queued"}
+```
+
 #### `POST /api/reindex/{note_id}` — Reindex a single note
 
 ```bash

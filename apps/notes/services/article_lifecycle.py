@@ -7,27 +7,28 @@ import logging
 from apps.core.config import get_kb_config
 from apps.core.errors import DuplicateContentError
 from apps.notes.models import Article
-from apps.notes.services.dedupe import find_article_by_hash
+from apps.notes.services.dedupe import article_note_ids, find_article_by_hash
 from apps.notes.services.lifecycle import delete_note
 from apps.notes.services.normalize import normalize_text
 
 logger = logging.getLogger("apps.notes")
 
 
-def delete_article(article_id: str) -> None:
+def delete_article(article_id: str) -> dict:
     """Delete an article and cascade-delete all child notes from every store."""
     article = Article.objects.get(pk=article_id)
+    note_ids, deleted_note_ids = _detach_article_notes(article)
 
-    for note in list(article.notes.all()):
-        article.notes.remove(note)
-        _unlink_note_source(note.note_id, article.article_id)
-        if not note.articles.exists():
-            delete_note(note.note_id)
-
-    _delete_source_node(article_id)
+    _delete_source_node(article.article_id)
 
     article.delete()
     logger.info("Deleted article %s and all child notes", article_id)
+    return {
+        "article_id": article_id,
+        "deleted": True,
+        "note_ids": note_ids,
+        "deleted_note_ids": deleted_note_ids,
+    }
 
 
 def update_article(
@@ -38,32 +39,23 @@ def update_article(
     tags: list[str] | None = None,
     source_type: str | None = None,
     source_uri: str | None = None,
-) -> tuple[Article, str | None]:
-    """Update an article. If raw_text changes, re-split and re-ingest all notes.
-
-    Returns (article, job_id) where job_id is set if re-ingest was triggered.
-    """
+) -> dict:
+    """Update an article and return the final state for job consumers."""
     article = Article.objects.get(pk=article_id)
 
     text_changed = raw_text is not None and raw_text != article.raw_text
-
-    if title is not None:
-        article.title = title
-    if tags is not None:
-        article.tags = tags
-    if source_type is not None:
-        article.source_type = source_type
-    if source_uri is not None:
-        article.source_uri = source_uri
-
-    job_id = None
+    next_title = title if title is not None else article.title
+    next_tags = tags if tags is not None else article.tags
+    next_source_type = source_type if source_type is not None else article.source_type
+    next_source_uri = source_uri if source_uri is not None else article.source_uri
+    note_ids: list[str]
 
     if text_changed:
         normalized = normalize_text(
             raw_text,
-            source_uri=source_uri if source_uri is not None else article.source_uri,
-            source_type=source_type if source_type is not None else article.source_type,
-            title=title if title is not None else article.title,
+            source_uri=next_source_uri,
+            source_type=next_source_type,
+            title=next_title,
         )
         duplicate_article = find_article_by_hash(
             normalized["content_hash"],
@@ -72,42 +64,62 @@ def update_article(
         if duplicate_article is not None:
             raise DuplicateContentError("article", duplicate_article.article_id)
 
-        article.raw_text = raw_text
-        article.content_hash = normalized["content_hash"]
-        article.language = normalized["language"]
+        _detach_article_notes(article)
+        _delete_source_node(article.article_id)
 
-        for note in list(article.notes.all()):
-            article.notes.remove(note)
-            _unlink_note_source(note.note_id, article.article_id)
-            if not note.articles.exists():
-                delete_note(note.note_id)
+        from apps.jobs.services.ingest_worker import ingest_raw_text
 
-        _delete_source_node(article_id)
-        article.save()
-
-        job_id = _trigger_reingest_job(article, raw_text)
+        ingest_raw_text(
+            text=raw_text,
+            title=next_title,
+            source_uri=next_source_uri,
+            source_type=next_source_type,
+            article_id=article.article_id,
+        )
+        article.refresh_from_db()
+        if tags is not None:
+            article.tags = next_tags
+            article.save()
+            article.refresh_from_db()
+        note_ids = article_note_ids(article)
     else:
+        if title is not None:
+            article.title = next_title
+        if tags is not None:
+            article.tags = next_tags
+        if source_type is not None:
+            article.source_type = next_source_type
+        if source_uri is not None:
+            article.source_uri = next_source_uri
         article.save()
+        note_ids = article_note_ids(article)
 
     logger.info("Updated article %s (text_changed=%s)", article_id, text_changed)
-    return article, job_id
+    return {
+        "article_id": article.article_id,
+        "text_changed": text_changed,
+        "title": article.title,
+        "status": article.status,
+        "tags": article.tags,
+        "source_type": article.source_type,
+        "source_uri": article.source_uri,
+        "updated_at": article.updated_at.isoformat(),
+        "note_ids": note_ids,
+    }
 
 
-def _trigger_reingest_job(article: Article, raw_text: str) -> str:
-    """Create an IngestionJob to re-ingest article notes in the background."""
-    from apps.jobs.models import IngestionJob
+def _detach_article_notes(article: Article) -> tuple[list[str], list[str]]:
+    note_ids = article_note_ids(article)
+    deleted_note_ids: list[str] = []
 
-    job = IngestionJob.objects.create(
-        job_type="ingest_raw",
-        payload_json={
-            "text": raw_text,
-            "title": article.title,
-            "source_uri": article.source_uri,
-            "source_type": article.source_type,
-            "article_id": article.article_id,
-        },
-    )
-    return str(job.job_id)
+    for note in list(article.notes.all()):
+        article.notes.remove(note)
+        _unlink_note_source(note.note_id, article.article_id)
+        if not note.articles.exists():
+            deleted_note_ids.append(note.note_id)
+            delete_note(note.note_id)
+
+    return note_ids, deleted_note_ids
 
 
 def _delete_source_node(article_id: str) -> None:

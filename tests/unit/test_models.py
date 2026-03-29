@@ -49,6 +49,11 @@ def test_create_ingestion_job():
     assert job.result_json == {}
 
 
+def test_ingestion_job_choices_include_article_mutations():
+    assert ("update_article", "Update Article") in IngestionJob.JOB_TYPE_CHOICES
+    assert ("delete_article", "Delete Article") in IngestionJob.JOB_TYPE_CHOICES
+
+
 @pytest.mark.django_db
 def test_create_query_log():
     log = QueryLog.objects.create(

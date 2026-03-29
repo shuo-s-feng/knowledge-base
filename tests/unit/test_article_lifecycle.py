@@ -58,11 +58,14 @@ def test_delete_article_cascades(kb_config_override):
         patch("apps.notes.services.article_lifecycle._unlink_note_source"),
         patch("apps.notes.services.article_lifecycle._delete_source_node"),
     ):
-        delete_article(article_id)
+        delete_result = delete_article(article_id)
 
     assert not Article.objects.filter(pk=article_id).exists()
     assert NoteFile.objects.filter(note_id__in=note_ids).count() == 0
     assert ChunkRecord.objects.filter(note_id__in=note_ids).count() == 0
+    assert delete_result["deleted"] is True
+    assert delete_result["note_ids"] == note_ids
+    assert sorted(delete_result["deleted_note_ids"]) == sorted(note_ids)
 
 
 @pytest.mark.django_db
@@ -70,33 +73,40 @@ def test_update_article_metadata_only(kb_config_override):
     """Metadata-only update doesn't re-ingest notes."""
     result = _ingest_article()
     article_id = result["article_id"]
-    original_note_count = len(result["note_ids"])
+    original_note_ids = result["note_ids"]
 
-    article, job_id = update_article(article_id, title="New Title", tags=["updated"])
+    update_result = update_article(article_id, title="New Title", tags=["updated"])
+    article = Article.objects.get(pk=article_id)
 
     assert article.title == "New Title"
     assert article.tags == ["updated"]
-    assert job_id is None  # No re-ingest needed
-    assert article.notes.count() == original_note_count
+    assert update_result["text_changed"] is False
+    assert update_result["note_ids"] == original_note_ids
+    assert article.notes.count() == len(original_note_ids)
 
 
 @pytest.mark.django_db
 def test_update_article_with_new_text(kb_config_override):
-    """Updating raw_text deletes old notes and triggers re-ingest job."""
+    """Updating raw_text deletes old notes and rebuilds article notes."""
     result = _ingest_article()
     article_id = result["article_id"]
     old_note_ids = result["note_ids"]
 
     with (
+        patch(_PATCH_VECTORS),
+        patch(_PATCH_GRAPH),
+        patch(_PATCH_LLM, return_value=None),
         patch("apps.notes.services.article_lifecycle._unlink_note_source"),
         patch("apps.notes.services.article_lifecycle._delete_source_node"),
     ):
-        article, job_id = update_article(
+        update_result = update_article(
             article_id, raw_text="Completely new content about machine learning."
         )
+    article = Article.objects.get(pk=article_id)
 
     assert article.raw_text == "Completely new content about machine learning."
-    assert job_id is not None  # Re-ingest job was created
+    assert update_result["text_changed"] is True
+    assert update_result["note_ids"] == [note.note_id for note in article.notes.all()]
     # Old notes should be deleted
     for nid in old_note_ids:
         assert not NoteFile.objects.filter(pk=nid).exists()
@@ -130,19 +140,23 @@ def test_delete_article_preserves_shared_note_until_last_link(kb_config_override
         patch("apps.notes.services.article_lifecycle._unlink_note_source"),
         patch("apps.notes.services.article_lifecycle._delete_source_node"),
     ):
-        delete_article(first["article_id"])
+        first_delete = delete_article(first["article_id"])
 
     note = NoteFile.objects.get(pk=note_id)
     assert note.articles.count() == 1
     assert note.articles.first().article_id == second["article_id"]
+    assert first_delete["note_ids"] == [note_id]
+    assert first_delete["deleted_note_ids"] == []
 
     with (
         patch("apps.notes.services.article_lifecycle._unlink_note_source"),
         patch("apps.notes.services.article_lifecycle._delete_source_node"),
     ):
-        delete_article(second["article_id"])
+        second_delete = delete_article(second["article_id"])
 
     assert not NoteFile.objects.filter(pk=note_id).exists()
+    assert second_delete["note_ids"] == [note_id]
+    assert second_delete["deleted_note_ids"] == [note_id]
 
 
 @pytest.mark.django_db
