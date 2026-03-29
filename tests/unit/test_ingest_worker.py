@@ -6,8 +6,8 @@ import pytest
 
 from apps.jobs.models import IngestionJob
 from apps.jobs.services.ingest_worker import ingest_raw_text, run_ingest_job
-from apps.notes.models import ChunkRecord, NoteFile
-
+from apps.notes.models import Article, ChunkRecord, NoteFile
+from apps.notes.services.atomic_splitter import NoteDraft
 
 _PATCH_VECTORS = "apps.jobs.services.ingest_worker._index_vectors"
 _PATCH_GRAPH = "apps.jobs.services.ingest_worker._index_graph"
@@ -91,6 +91,8 @@ def test_job_lifecycle(kb_config_override):
 
     job.refresh_from_db()
     assert job.status == "completed"
+    assert job.result_json["article_id"].startswith("article_")
+    assert job.result_json["note_ids"]
     assert job.started_at is not None
     assert job.finished_at is not None
     assert job.finished_at >= job.started_at
@@ -120,3 +122,54 @@ def test_job_marks_failed(kb_config_override):
     assert job.status == "failed"
     assert "boom" in job.error
     assert job.finished_at is not None
+
+
+@pytest.mark.django_db
+def test_duplicate_article_ingest_returns_existing_and_skips_new_writes(kb_config_override):
+    with (
+        patch(_PATCH_VECTORS) as mock_vectors,
+        patch(_PATCH_GRAPH) as mock_graph,
+        patch(_PATCH_LLM, return_value=None),
+    ):
+        first = ingest_raw_text(text=_SAMPLE_TEXT, title="Deduped Article")
+        second = ingest_raw_text(text=f"\n{_SAMPLE_TEXT}\n\n", title="Deduped Article")
+
+    assert second["article_id"] == first["article_id"]
+    assert second["note_ids"] == first["note_ids"]
+    assert second["created_note_ids"] == []
+    assert second["reused_note_ids"] == first["note_ids"]
+    assert second["deduplicated"] is True
+    assert Article.objects.count() == 1
+    assert NoteFile.objects.count() == 1
+    assert mock_vectors.call_count == 1
+    assert mock_graph.call_count == 1
+
+
+@pytest.mark.django_db
+def test_reuses_canonical_note_across_different_articles(kb_config_override):
+    shared_draft = [
+        NoteDraft(
+            title="Shared Note",
+            body="Shared canonical note body.",
+            tags=["shared"],
+            source_type="article",
+        )
+    ]
+    with (
+        patch(_PATCH_VECTORS),
+        patch(_PATCH_GRAPH),
+        patch(_PATCH_LLM, return_value=None),
+        patch(
+            "apps.jobs.services.ingest_worker.split_into_atomic_notes",
+            return_value=shared_draft,
+        ),
+    ):
+        first = ingest_raw_text(text="Article one", title="Article One")
+        second = ingest_raw_text(text="Article two", title="Article Two")
+
+    assert first["article_id"] != second["article_id"]
+    assert first["note_ids"] == second["note_ids"]
+    assert second["created_note_ids"] == []
+    assert second["reused_note_ids"] == first["note_ids"]
+    note = NoteFile.objects.get(pk=first["note_ids"][0])
+    assert note.articles.count() == 2

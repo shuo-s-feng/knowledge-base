@@ -8,7 +8,6 @@ import pytest
 from apps.jobs.services.ingest_worker import ingest_raw_text
 from apps.notes.models import Article, ChunkRecord, NoteFile
 
-
 _PATCH_VECTORS = "apps.jobs.services.ingest_worker._index_vectors"
 _PATCH_GRAPH = "apps.jobs.services.ingest_worker._index_graph"
 _PATCH_LLM = "apps.jobs.services.ingest_worker._get_llm_service_optional"

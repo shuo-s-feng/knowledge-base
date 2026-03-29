@@ -1,7 +1,7 @@
 import pytest
 
 from apps.jobs.models import IngestionJob, QueryLog
-from apps.notes.models import ChunkRecord, NoteFile
+from apps.notes.models import Article, ArticleNote, ChunkRecord, NoteFile
 
 
 @pytest.mark.django_db
@@ -46,6 +46,7 @@ def test_create_ingestion_job():
     )
     assert job.status == "queued"
     assert job.job_id is not None
+    assert job.result_json == {}
 
 
 @pytest.mark.django_db
@@ -58,3 +59,24 @@ def test_create_query_log():
     )
     assert log.query_id is not None
     assert log.retrieval_mode == "semantic"
+
+
+@pytest.mark.django_db
+def test_article_note_link():
+    article = Article.objects.create(
+        article_id="article_test001",
+        title="Article",
+        raw_text="text",
+        content_hash="hash1",
+    )
+    note = NoteFile.objects.create(
+        note_id="note_test003",
+        path="workspace/notes/2026/2026-03-24-test3.md",
+        content_hash="hash2",
+        title="Linked Note",
+    )
+    link = ArticleNote.objects.create(article=article, note=note)
+
+    assert link.article == article
+    assert article.notes.get(pk=note.note_id) == note
+    assert note.articles.get(pk=article.article_id) == article
