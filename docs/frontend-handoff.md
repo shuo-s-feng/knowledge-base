@@ -125,6 +125,30 @@ Main search/retrieval endpoint. Accepts a natural language question, returns a s
 }
 ```
 
+### GET /api/notes
+
+List all notes (ordered by most recently updated).
+
+**Response (200):**
+
+```json
+[
+  {
+    "note_id": "note_01HQY8J0P8K2QGJY8B4E2W7R4A",
+    "title": "GraphRAG Overview",
+    "path": "./workspace/notes/2026/2026-03-24-graphrag-demo.md",
+    "language": "en",
+    "status": "active",
+    "source_type": "article",
+    "source_uri": "https://...",
+    "tags": ["knowledge-base", "graph-rag"],
+    "created_at": "ISO datetime",
+    "updated_at": "ISO datetime",
+    "indexed_at": "ISO datetime or null"
+  }
+]
+```
+
 ### GET /api/notes/{note_id}
 
 Fetch a single note with full content.
@@ -153,6 +177,51 @@ Fetch a single note with full content.
 Trigger reindexing for a specific note.
 
 **Response (202):** `{ "job_id": "uuid", "status": "queued" }`
+
+### GET /api/query-results
+
+List all saved query results (ordered by most recent).
+
+**Response (200):**
+
+```json
+[
+  {
+    "query_id": "uuid",
+    "query_text": "What is GraphRAG?",
+    "retrieval_mode": "semantic",
+    "answer": "Full synthesized answer...",
+    "summary": "Brief abstract...",
+    "supporting_notes": [{ "note_id": "...", "title": "..." }],
+    "provenance": [{ "note_id": "...", "chunk_id": "..." }],
+    "conflicts": [],
+    "latency_ms": 3500,
+    "result_count": 4,
+    "top_k": 8,
+    "created_at": "ISO datetime"
+  }
+]
+```
+
+### GET /api/query-results/{query_id}
+
+Fetch a single query result.
+
+**Response (200):** Same shape as a single item in the list above.
+
+### PUT /api/query-results/{query_id}
+
+Update a saved query result. Only the following fields can be updated: `answer`, `summary`, `supporting_notes`, `provenance`, `conflicts`.
+
+**Request (JSON):** Partial — include only the fields you want to update.
+
+**Response (200):** The updated query result.
+
+### DELETE /api/query-results/{query_id}
+
+Delete a saved query result.
+
+**Response:** `204 No Content`
 
 ### GET /health
 
@@ -189,6 +258,25 @@ Trigger reindexing for a specific note.
 | `created_at` | datetime | When the job was created |
 | `started_at` | datetime? | When processing began |
 | `finished_at` | datetime? | When processing ended |
+
+### QueryLog (Query Result)
+
+Each query is automatically saved. Results are available via the `/api/query-results` CRUD endpoints.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `query_id` | UUID | Primary key |
+| `query_text` | string | The original question |
+| `retrieval_mode` | string | `"semantic"` \| `"semantic_plus_graph"` \| `"cypher"` \| `"hybrid"` |
+| `answer` | string | Full synthesized answer |
+| `summary` | string | Brief abstract |
+| `supporting_notes` | object[] | `[{ note_id, title }]` |
+| `provenance` | object[] | `[{ note_id, chunk_id }]` |
+| `conflicts` | object[] | Detected contradictions |
+| `latency_ms` | integer | Query execution time |
+| `result_count` | integer | Number of provenance entries |
+| `top_k` | integer | Number of results requested |
+| `created_at` | datetime | When the query was executed |
 
 ---
 
@@ -271,16 +359,17 @@ python manage.py runserver 127.0.0.1:8000
 | Neo4j Browser | http://localhost:7474 |
 | Qdrant Dashboard | http://localhost:6333/dashboard |
 
-> **Note:** CORS may need configuration for the frontend dev server origin. Coordinate with backend team.
+> **Note:** CORS is enabled for all origins (`CORS_ALLOW_ALL_ORIGINS = True`). No extra configuration needed for the frontend dev server.
 
 ---
 
 ## 7. Open Questions / Decisions Needed
 
-- [ ] CORS configuration for frontend dev server origin
+- [x] ~~CORS configuration for frontend dev server origin~~ — Enabled for all origins
 - [ ] Authentication strategy for multi-user (JWT, session-based, or API key?)
 - [ ] Whether to add WebSocket / SSE for streaming query answers
-- [ ] Pagination strategy for note listing (cursor-based vs. offset?)
+- [x] ~~Pagination strategy for note listing~~ — Using DRF's PageNumberPagination (page_size=20)
+- [x] ~~Query history~~ — Full query results are now persisted and available via CRUD APIs
 - [ ] Whether to expose graph visualization (Neo4j entity/relationship explorer)
 - [ ] Dark mode / theme preferences
 - [ ] Mobile responsiveness requirements
