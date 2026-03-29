@@ -47,6 +47,12 @@ class QueryLog(models.Model):
     retrieval_mode = models.CharField(max_length=30, choices=RETRIEVAL_MODE_CHOICES)
     latency_ms = models.IntegerField(default=0)
     result_count = models.IntegerField(default=0)
+    top_k = models.IntegerField(default=8)
+    answer = models.TextField(default="", blank=True)
+    summary = models.TextField(default="", blank=True)
+    supporting_notes = models.JSONField(default=list, blank=True)
+    provenance = models.JSONField(default=list, blank=True)
+    conflicts = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -11,6 +11,30 @@ from apps.notes.services.filesystem import load_note
 logger = logging.getLogger("apps.api")
 
 
+class NoteListView(APIView):
+    """GET /api/notes — Return all notes."""
+
+    def get(self, request):
+        notes = NoteFile.objects.all().order_by("-updated_at")
+        results = [
+            {
+                "note_id": note.note_id,
+                "title": note.title,
+                "path": note.path,
+                "language": note.language,
+                "status": note.status,
+                "source_type": note.source_type,
+                "source_uri": note.source_uri,
+                "tags": note.tags,
+                "created_at": note.created_at.isoformat(),
+                "updated_at": note.updated_at.isoformat(),
+                "indexed_at": note.indexed_at.isoformat() if note.indexed_at else None,
+            }
+            for note in notes
+        ]
+        return Response(results)
+
+
 class NoteDetailView(APIView):
     """GET /api/notes/{note_id} — Return note content and metadata."""
 

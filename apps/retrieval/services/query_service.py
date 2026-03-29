@@ -121,6 +121,11 @@ class QueryService:
                 retrieval_mode=response.mode_used,
                 latency_ms=response.latency_ms,
                 result_count=len(response.provenance),
+                answer=response.answer,
+                summary=response.summary,
+                supporting_notes=response.supporting_notes,
+                provenance=response.provenance,
+                conflicts=response.conflicts,
             )
             response.query_id = str(log.query_id)
         except Exception as e:
