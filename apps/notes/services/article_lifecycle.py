@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import logging
 
-from django.utils import timezone as dj_timezone
-
 from apps.core.config import get_kb_config
-from apps.notes.models import Article, NoteFile
-from apps.notes.services.filesystem import compute_content_hash
+from apps.core.errors import DuplicateContentError
+from apps.notes.models import Article
+from apps.notes.services.dedupe import find_article_by_hash
 from apps.notes.services.lifecycle import delete_note
 from apps.notes.services.normalize import normalize_text
 
@@ -19,14 +18,14 @@ def delete_article(article_id: str) -> None:
     """Delete an article and cascade-delete all child notes from every store."""
     article = Article.objects.get(pk=article_id)
 
-    # Delete each child note (cascades to filesystem, Qdrant, Neo4j, Django ORM)
-    for note in NoteFile.objects.filter(article=article):
-        delete_note(note.note_id)
+    for note in list(article.notes.all()):
+        article.notes.remove(note)
+        _unlink_note_source(note.note_id, article.article_id)
+        if not note.articles.exists():
+            delete_note(note.note_id)
 
-    # Delete Source node from Neo4j
     _delete_source_node(article_id)
 
-    # Delete Article from Django ORM
     article.delete()
     logger.info("Deleted article %s and all child notes", article_id)
 
@@ -60,19 +59,32 @@ def update_article(
     job_id = None
 
     if text_changed:
+        normalized = normalize_text(
+            raw_text,
+            source_uri=source_uri if source_uri is not None else article.source_uri,
+            source_type=source_type if source_type is not None else article.source_type,
+            title=title if title is not None else article.title,
+        )
+        duplicate_article = find_article_by_hash(
+            normalized["content_hash"],
+            exclude_article_id=article.article_id,
+        )
+        if duplicate_article is not None:
+            raise DuplicateContentError("article", duplicate_article.article_id)
+
         article.raw_text = raw_text
-        article.content_hash = compute_content_hash(raw_text)
+        article.content_hash = normalized["content_hash"]
+        article.language = normalized["language"]
 
-        # Delete all existing child notes (full cascade)
-        for note in NoteFile.objects.filter(article=article):
-            delete_note(note.note_id)
+        for note in list(article.notes.all()):
+            article.notes.remove(note)
+            _unlink_note_source(note.note_id, article.article_id)
+            if not note.articles.exists():
+                delete_note(note.note_id)
 
-        # Delete stale Source node (will be re-created during re-ingest)
         _delete_source_node(article_id)
-
         article.save()
 
-        # Re-ingest as background job
         job_id = _trigger_reingest_job(article, raw_text)
     else:
         article.save()
@@ -102,14 +114,31 @@ def _delete_source_node(article_id: str) -> None:
     """Remove the Source node from Neo4j."""
     try:
         from apps.graph.services.neo4j_client import Neo4jAdapter
+        from apps.graph.services.writer import delete_source
 
         config = get_kb_config()
         adapter = Neo4jAdapter(config)
         if adapter.health():
-            adapter.run_cypher_write(
-                "MATCH (s:Source {source_id: $source_id}) DETACH DELETE s",
-                {"source_id": article_id},
-            )
+            delete_source(adapter, article_id)
             adapter.close()
     except Exception as e:
         logger.warning("Failed to delete Source node for %s: %s", article_id, e)
+
+
+def _unlink_note_source(note_id: str, article_id: str) -> None:
+    try:
+        from apps.graph.services.neo4j_client import Neo4jAdapter
+        from apps.graph.services.writer import unlink_note_source
+
+        config = get_kb_config()
+        adapter = Neo4jAdapter(config)
+        if adapter.health():
+            unlink_note_source(adapter, note_id, article_id)
+            adapter.close()
+    except Exception as e:
+        logger.warning(
+            "Failed to unlink note %s from source %s: %s",
+            note_id,
+            article_id,
+            e,
+        )

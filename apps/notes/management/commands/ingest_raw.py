@@ -24,11 +24,22 @@ class Command(BaseCommand):
 
         self.stdout.write(f"Ingesting {filepath.name} ({len(text)} chars)...")
 
-        note_ids = ingest_raw_text(
+        result = ingest_raw_text(
             text=text,
             title=options["title"],
             source_uri=options["source_uri"],
             source_type=options["source_type"],
         )
 
-        self.stdout.write(self.style.SUCCESS(f"Created {len(note_ids)} note(s): {note_ids}"))
+        self.stdout.write(
+            self.style.SUCCESS(
+                "Article {article_id}: {note_count} note(s), created={created}, reused={reused}, "
+                "deduplicated={deduped}".format(
+                    article_id=result["article_id"],
+                    note_count=len(result["note_ids"]),
+                    created=result["created_note_ids"],
+                    reused=result["reused_note_ids"],
+                    deduped=result["deduplicated"],
+                )
+            )
+        )

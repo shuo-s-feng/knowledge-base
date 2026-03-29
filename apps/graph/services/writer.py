@@ -161,6 +161,28 @@ def link_note_source(adapter: Neo4jAdapter, note_id: str, source: dict) -> None:
     )
 
 
+def unlink_note_source(adapter: Neo4jAdapter, note_id: str, source_id: str) -> None:
+    """Remove a FROM_SOURCE relationship for a specific note/source pair."""
+    adapter.run_cypher_write(
+        """
+        MATCH (n:Note {note_id: $note_id})-[r:FROM_SOURCE]->(s:Source {source_id: $source_id})
+        DELETE r
+        """,
+        {"note_id": note_id, "source_id": source_id},
+    )
+
+
+def delete_source(adapter: Neo4jAdapter, source_id: str) -> None:
+    """Delete a Source node after its note links have been removed."""
+    adapter.run_cypher_write(
+        """
+        MATCH (s:Source {source_id: $source_id})
+        DETACH DELETE s
+        """,
+        {"source_id": source_id},
+    )
+
+
 def delete_note_graph(adapter: Neo4jAdapter, note_id: str) -> None:
     """Delete a note and its chunks from the graph."""
     adapter.run_cypher_write(

@@ -6,7 +6,9 @@ from django.utils import timezone
 from apps.core.config import get_kb_config
 from apps.notes.models import ChunkRecord, NoteFile
 from apps.notes.services.chunking import chunk_note
-from apps.notes.services.filesystem import compute_content_hash, load_note
+from apps.notes.services.dedupe import find_note_by_hash
+from apps.notes.services.filesystem import load_note
+from apps.notes.services.normalize import normalize_text
 
 
 class Command(BaseCommand):
@@ -27,7 +29,26 @@ class Command(BaseCommand):
             self.stderr.write(self.style.ERROR("Note has no note_id in frontmatter"))
             return
 
-        content_hash = compute_content_hash(body)
+        normalized = normalize_text(
+            body,
+            source_uri=meta.get("source_uri", ""),
+            source_type=meta.get("source_type", ""),
+            title=meta.get("title", ""),
+        )
+        content_hash = normalized["content_hash"]
+        canonical_note = find_note_by_hash(content_hash)
+        if canonical_note is not None and canonical_note.note_id != note_id:
+            if canonical_note.indexed_at is None:
+                from apps.jobs.services.reindex_worker import run_reindex
+
+                run_reindex(canonical_note.note_id)
+
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Reused canonical note {canonical_note.note_id}: {canonical_note.title}"
+                )
+            )
+            return
 
         note_record, created = NoteFile.objects.update_or_create(
             note_id=note_id,
@@ -43,7 +64,6 @@ class Command(BaseCommand):
             },
         )
 
-        # Chunk
         chunks = chunk_note(note_id, body, title=meta.get("title", ""))
         for chunk in chunks:
             ChunkRecord.objects.update_or_create(

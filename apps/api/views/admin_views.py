@@ -28,6 +28,7 @@ class JobStatusView(APIView):
                 "job_type": job.job_type,
                 "status": job.status,
                 "error": job.error,
+                "result": job.result_json,
                 "created_at": job.created_at.isoformat(),
                 "started_at": job.started_at.isoformat() if job.started_at else None,
                 "finished_at": job.finished_at.isoformat() if job.finished_at else None,

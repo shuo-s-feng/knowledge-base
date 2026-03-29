@@ -8,7 +8,8 @@ from django.utils import timezone
 from apps.core.config import get_kb_config
 from apps.notes.models import ChunkRecord, NoteFile
 from apps.notes.services.chunking import chunk_note
-from apps.notes.services.filesystem import compute_content_hash, load_note
+from apps.notes.services.filesystem import load_note
+from apps.notes.services.normalize import normalize_text
 
 logger = logging.getLogger("apps.jobs")
 
@@ -24,7 +25,13 @@ def run_reindex(note_id: str) -> None:
         raise FileNotFoundError(f"Note file not found: {path}")
 
     meta, body = load_note(path)
-    new_hash = compute_content_hash(body)
+    normalized = normalize_text(
+        body,
+        source_uri=note.source_uri,
+        source_type=note.source_type,
+        title=note.title,
+    )
+    new_hash = normalized["content_hash"]
 
     # Delete stale chunks from DB
     ChunkRecord.objects.filter(note=note).delete()

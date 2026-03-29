@@ -12,7 +12,7 @@ class Article(models.Model):
     article_id = models.CharField(max_length=64, primary_key=True)
     title = models.CharField(max_length=512)
     raw_text = models.TextField()
-    content_hash = models.CharField(max_length=64)
+    content_hash = models.CharField(max_length=64, db_index=True)
     language = models.CharField(max_length=10, default="en")
     source_type = models.CharField(max_length=50, blank=True, default="")
     source_uri = models.CharField(max_length=1024, blank=True, default="")
@@ -20,6 +20,12 @@ class Article(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="active")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    notes = models.ManyToManyField(
+        "NoteFile",
+        through="ArticleNote",
+        related_name="articles",
+        blank=True,
+    )
 
     class Meta:
         ordering = ["-created_at"]
@@ -32,11 +38,8 @@ class NoteFile(models.Model):
     STATUS_CHOICES = STATUS_CHOICES
 
     note_id = models.CharField(max_length=64, primary_key=True)
-    article = models.ForeignKey(
-        Article, on_delete=models.CASCADE, related_name="notes", null=True, blank=True,
-    )
     path = models.CharField(max_length=512, unique=True)
-    content_hash = models.CharField(max_length=64)
+    content_hash = models.CharField(max_length=64, db_index=True)
     title = models.CharField(max_length=512)
     language = models.CharField(max_length=10, default="en")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="active")
@@ -52,6 +55,19 @@ class NoteFile(models.Model):
 
     def __str__(self):
         return f"{self.note_id}: {self.title}"
+
+
+class ArticleNote(models.Model):
+    article = models.ForeignKey(Article, on_delete=models.CASCADE, related_name="article_notes")
+    note = models.ForeignKey(NoteFile, on_delete=models.CASCADE, related_name="article_notes")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "article_id", "note_id"]
+        unique_together = [("article", "note")]
+
+    def __str__(self):
+        return f"{self.article_id} -> {self.note_id}"
 
 
 class ChunkRecord(models.Model):

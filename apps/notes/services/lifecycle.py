@@ -9,10 +9,13 @@ from pathlib import Path
 from django.utils import timezone as dj_timezone
 
 from apps.core.config import get_kb_config
+from apps.core.errors import DuplicateContentError
 from apps.notes.models import ChunkRecord, NoteFile
 from apps.notes.services.chunking import chunk_note
-from apps.notes.services.filesystem import compute_content_hash, load_note
-from apps.notes.services.frontmatter import parse_frontmatter, render_frontmatter
+from apps.notes.services.dedupe import find_note_by_hash
+from apps.notes.services.filesystem import load_note
+from apps.notes.services.frontmatter import render_frontmatter
+from apps.notes.services.normalize import normalize_text
 
 logger = logging.getLogger("apps.notes")
 
@@ -85,8 +88,15 @@ def update_note(
     # Load current file
     meta, current_body = load_note(path)
 
-    # Determine what changed
-    new_body = body if body is not None else current_body
+    body_input = body if body is not None else current_body
+    normalized_note = normalize_text(
+        body_input,
+        source_uri=source_uri if source_uri is not None else note.source_uri,
+        source_type=source_type if source_type is not None else note.source_type,
+        title=title if title is not None else note.title,
+    )
+
+    new_body = normalized_note["body"] if body is not None else current_body
     new_title = title if title is not None else note.title
     new_tags = tags if tags is not None else note.tags
     new_status = status if status is not None else note.status
@@ -94,6 +104,12 @@ def update_note(
     new_source_uri = source_uri if source_uri is not None else note.source_uri
 
     body_changed = new_body != current_body
+    duplicate_note = find_note_by_hash(
+        normalized_note["content_hash"],
+        exclude_note_id=note.note_id,
+    )
+    if duplicate_note is not None:
+        raise DuplicateContentError("note", duplicate_note.note_id)
 
     # Update frontmatter and write file
     now = datetime.now(timezone.utc)
@@ -113,7 +129,7 @@ def update_note(
     note.status = new_status
     note.source_type = new_source_type
     note.source_uri = new_source_uri
-    note.content_hash = compute_content_hash(new_body)
+    note.content_hash = normalized_note["content_hash"]
 
     if body_changed:
         # Re-chunk and re-index (same pattern as reindex_worker)

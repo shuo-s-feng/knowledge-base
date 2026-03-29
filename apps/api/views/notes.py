@@ -5,6 +5,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.errors import DuplicateContentError
 from apps.notes.models import NoteFile
 from apps.notes.services.filesystem import load_note
 from apps.notes.services.lifecycle import delete_note, update_note
@@ -16,7 +17,7 @@ class NoteListView(APIView):
     """GET /api/notes — Return all notes."""
 
     def get(self, request):
-        notes = NoteFile.objects.all().order_by("-updated_at")
+        notes = NoteFile.objects.prefetch_related("articles").all().order_by("-updated_at")
         results = [
             {
                 "note_id": note.note_id,
@@ -27,6 +28,13 @@ class NoteListView(APIView):
                 "source_type": note.source_type,
                 "source_uri": note.source_uri,
                 "tags": note.tags,
+                "article_count": note.articles.count(),
+                "article_ids": list(
+                    note.articles.order_by("article_notes__created_at", "article_id").values_list(
+                        "article_id",
+                        flat=True,
+                    )
+                ),
                 "created_at": note.created_at.isoformat(),
                 "updated_at": note.updated_at.isoformat(),
                 "indexed_at": note.indexed_at.isoformat() if note.indexed_at else None,
@@ -41,7 +49,7 @@ class NoteDetailView(APIView):
 
     def get(self, request, note_id):
         try:
-            note = NoteFile.objects.get(pk=note_id)
+            note = NoteFile.objects.prefetch_related("articles").get(pk=note_id)
         except NoteFile.DoesNotExist:
             return Response(
                 {"error": f"Note {note_id} not found"},
@@ -57,6 +65,13 @@ class NoteDetailView(APIView):
             "source_type": note.source_type,
             "source_uri": note.source_uri,
             "tags": note.tags,
+            "article_count": note.articles.count(),
+            "article_ids": list(
+                note.articles.order_by("article_notes__created_at", "article_id").values_list(
+                    "article_id",
+                    flat=True,
+                )
+            ),
             "created_at": note.created_at.isoformat(),
             "updated_at": note.updated_at.isoformat(),
             "indexed_at": note.indexed_at.isoformat() if note.indexed_at else None,
@@ -105,6 +120,14 @@ class NoteDetailView(APIView):
             return Response(
                 {"error": str(e)},
                 status=status.HTTP_404_NOT_FOUND,
+            )
+        except DuplicateContentError as e:
+            return Response(
+                {
+                    "error": str(e),
+                    "conflict": {"entity_type": e.entity_type, "existing_id": e.existing_id},
+                },
+                status=status.HTTP_409_CONFLICT,
             )
         except Exception as e:
             logger.error("Failed to update note %s: %s", note_id, e, exc_info=True)

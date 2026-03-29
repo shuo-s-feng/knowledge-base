@@ -2,14 +2,22 @@ import logging
 import threading
 
 from django.db import close_old_connections
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.api.serializers import IngestArticleSerializer
-from apps.notes.models import Article, NoteFile
+from apps.core.errors import DuplicateContentError
+from apps.jobs.models import IngestionJob
+from apps.notes.models import Article
 from apps.notes.services.article_lifecycle import delete_article, update_article
-from apps.notes.services.filesystem import compute_content_hash, generate_article_id
+from apps.notes.services.dedupe import (
+    article_note_ids,
+    build_ingest_result,
+    normalized_article_lookup,
+)
+from apps.notes.services.filesystem import generate_article_id
 
 logger = logging.getLogger("apps.api")
 
@@ -25,6 +33,18 @@ def _run_ingest_in_background(job_id: str) -> None:
         logger.exception("Background ingestion failed for job %s", job_id)
     finally:
         close_old_connections()
+
+
+def _create_completed_ingest_job(payload: dict, result: dict) -> IngestionJob:
+    now = timezone.now()
+    return IngestionJob.objects.create(
+        job_type="ingest_raw",
+        status="completed",
+        payload_json=payload,
+        result_json=result,
+        started_at=now,
+        finished_at=now,
+    )
 
 
 class ArticleListView(APIView):
@@ -56,39 +76,56 @@ class ArticleListView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        from apps.notes.services.normalize import normalize_text
-
-        normalized = normalize_text(
-            data["text"],
-            source_uri=data.get("source_uri", ""),
-            source_type=data.get("source_type", "article"),
-            title=data.get("title", ""),
+        payload = {
+            "text": data["text"],
+            "title": data.get("title", ""),
+            "source_uri": data.get("source_uri", ""),
+            "source_type": data.get("source_type", "article"),
+        }
+        normalized, existing_article = normalized_article_lookup(
+            payload["text"],
+            source_uri=payload["source_uri"],
+            source_type=payload["source_type"],
+            title=payload["title"],
         )
 
-        # Create article synchronously so the client gets the ID immediately
-        article_id = generate_article_id()
-        Article.objects.create(
-            article_id=article_id,
-            title=data.get("title") or normalized["title"],
-            raw_text=data["text"],
-            content_hash=compute_content_hash(data["text"]),
-            language=normalized["language"],
-            source_type=data.get("source_type", "article"),
-            source_uri=data.get("source_uri", ""),
-        )
+        if existing_article is not None and existing_article.notes.exists():
+            note_ids = article_note_ids(existing_article)
+            result = build_ingest_result(
+                article_id=existing_article.article_id,
+                note_ids=note_ids,
+                reused_note_ids=note_ids,
+                deduplicated=True,
+            )
+            job = _create_completed_ingest_job(payload, result)
+            return Response(
+                {
+                    "article_id": existing_article.article_id,
+                    "job_id": str(job.job_id),
+                    "status": job.status,
+                    "deduplicated": True,
+                    "note_ids": note_ids,
+                },
+                status=status.HTTP_202_ACCEPTED,
+            )
 
-        # Create background job with article_id in payload
-        from apps.jobs.models import IngestionJob
+        if existing_article is not None:
+            article_id = existing_article.article_id
+        else:
+            article_id = generate_article_id()
+            Article.objects.create(
+                article_id=article_id,
+                title=payload["title"] or normalized["title"],
+                raw_text=payload["text"],
+                content_hash=normalized["content_hash"],
+                language=normalized["language"],
+                source_type=payload["source_type"],
+                source_uri=payload["source_uri"],
+            )
 
         job = IngestionJob.objects.create(
             job_type="ingest_raw",
-            payload_json={
-                "text": data["text"],
-                "title": data.get("title", ""),
-                "source_uri": data.get("source_uri", ""),
-                "source_type": data.get("source_type", "article"),
-                "article_id": article_id,
-            },
+            payload_json={**payload, "article_id": article_id},
         )
 
         threading.Thread(
@@ -102,6 +139,7 @@ class ArticleListView(APIView):
                 "article_id": article_id,
                 "job_id": str(job.job_id),
                 "status": job.status,
+                "deduplicated": False,
             },
             status=status.HTTP_202_ACCEPTED,
         )
@@ -112,14 +150,14 @@ class ArticleDetailView(APIView):
 
     def get(self, request, article_id):
         try:
-            article = Article.objects.get(pk=article_id)
+            article = Article.objects.prefetch_related("notes").get(pk=article_id)
         except Article.DoesNotExist:
             return Response(
                 {"error": f"Article {article_id} not found"},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        child_notes = NoteFile.objects.filter(article=article).order_by("created_at")
+        child_notes = article.notes.order_by("article_notes__created_at", "created_at")
         return Response({
             "article_id": article.article_id,
             "title": article.title,
@@ -181,6 +219,14 @@ class ArticleDetailView(APIView):
             return Response(
                 {"error": f"Article {article_id} not found"},
                 status=status.HTTP_404_NOT_FOUND,
+            )
+        except DuplicateContentError as e:
+            return Response(
+                {
+                    "error": str(e),
+                    "conflict": {"entity_type": e.entity_type, "existing_id": e.existing_id},
+                },
+                status=status.HTTP_409_CONFLICT,
             )
         except Exception as e:
             logger.error("Failed to update article %s: %s", article_id, e, exc_info=True)
