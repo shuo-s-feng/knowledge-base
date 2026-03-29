@@ -63,9 +63,7 @@ def test_query_view_missing_query_400(api_client):
 @pytest.mark.django_db
 def test_ingest_raw_view_202(api_client):
     """POST /api/ingest/raw with valid payload returns 202."""
-    with (
-        patch("apps.jobs.services.ingest_worker.run_ingest_job"),
-    ):
+    with patch("apps.api.views.ingest._run_ingest_in_background"):
         resp = api_client.post(
             "/api/ingest/raw",
             {"text": "hello", "title": "Test"},
@@ -75,7 +73,7 @@ def test_ingest_raw_view_202(api_client):
     assert resp.status_code == 202
     data = resp.json()
     assert "job_id" in data
-    assert "status" in data
+    assert data["status"] == "queued"
 
 
 def test_ingest_raw_view_missing_text_400(api_client):

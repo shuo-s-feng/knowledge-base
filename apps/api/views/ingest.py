@@ -1,6 +1,7 @@
 import logging
+import threading
 
-from django.utils import timezone
+from django.db import close_old_connections
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -9,6 +10,19 @@ from apps.api.serializers import IngestFileSerializer, IngestRawSerializer
 from apps.jobs.models import IngestionJob
 
 logger = logging.getLogger("apps.api")
+
+
+def _run_ingest_in_background(job_id: str) -> None:
+    """Run ingestion in a background thread with proper DB connection handling."""
+    try:
+        close_old_connections()
+        from apps.jobs.services.ingest_worker import run_ingest_job
+
+        run_ingest_job(job_id)
+    except Exception:
+        logger.exception("Background ingestion failed for job %s", job_id)
+    finally:
+        close_old_connections()
 
 
 class IngestRawView(APIView):
@@ -23,19 +37,12 @@ class IngestRawView(APIView):
             payload_json=serializer.validated_data,
         )
 
-        # Run ingestion synchronously for MVP
-        try:
-            from apps.jobs.services.ingest_worker import run_ingest_job
+        threading.Thread(
+            target=_run_ingest_in_background,
+            args=(str(job.job_id),),
+            daemon=True,
+        ).start()
 
-            run_ingest_job(str(job.job_id))
-        except Exception as e:
-            logger.error("Ingestion failed: %s", e)
-            job.status = "failed"
-            job.error = str(e)
-            job.finished_at = timezone.now()
-            job.save()
-
-        job.refresh_from_db()
         return Response(
             {"job_id": str(job.job_id), "status": job.status},
             status=status.HTTP_202_ACCEPTED,
@@ -62,18 +69,12 @@ class IngestFileView(APIView):
             },
         )
 
-        try:
-            from apps.jobs.services.ingest_worker import run_ingest_job
+        threading.Thread(
+            target=_run_ingest_in_background,
+            args=(str(job.job_id),),
+            daemon=True,
+        ).start()
 
-            run_ingest_job(str(job.job_id))
-        except Exception as e:
-            logger.error("Ingestion failed: %s", e)
-            job.status = "failed"
-            job.error = str(e)
-            job.finished_at = timezone.now()
-            job.save()
-
-        job.refresh_from_db()
         return Response(
             {"job_id": str(job.job_id), "status": job.status},
             status=status.HTTP_202_ACCEPTED,
