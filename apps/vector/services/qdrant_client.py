@@ -18,7 +18,6 @@ class QdrantAdapter:
         self._client = QdrantClient(
             url=self._config.qdrant_url,
             timeout=30,
-            check_compatibility=False,
         )
 
     @property
