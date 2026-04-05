@@ -31,32 +31,42 @@ from apps.notes.services.normalize import normalize_text
 logger = logging.getLogger("apps.notes")
 
 
+def _report(on_progress, pct: int, step: str) -> None:
+    if on_progress:
+        on_progress(pct, step)
+
+
 def create_article_from_text(
     text: str,
     title: str = "",
     source_uri: str = "",
     source_type: str = "article",
     article_id: str | None = None,
+    on_progress=None,
 ) -> dict:
     """Create or refresh an article and its canonical child notes."""
     config = get_kb_config()
 
+    _report(on_progress, 5, "Normalizing text")
     normalized = normalize_text(
         text,
         source_uri=source_uri,
         source_type=source_type,
         title=title,
     )
+    _report(on_progress, 10, "Splitting into notes...")
     drafts = split_into_atomic_notes(
         normalized["body"],
         llm_service=get_optional_llm_service(),
     )
+    _report(on_progress, 30, f"Split into {len(drafts)} notes")
     prepared_drafts = _prepare_note_drafts(
         drafts,
         fallback_title=title or normalized["title"],
         source_type=source_type,
         source_uri=source_uri,
     )
+    _report(on_progress, 35, "Checking for duplicates")
     note_hashes = [draft.content_hash for draft in prepared_drafts]
 
     article_reused = False
@@ -99,7 +109,10 @@ def create_article_from_text(
     created_note_ids: list[str] = []
     reused_note_ids: list[str] = []
 
-    for draft in prepared_drafts:
+    total_notes = len(prepared_drafts)
+    for i, draft in enumerate(prepared_drafts):
+        note_pct = 35 + int((i / max(total_notes, 1)) * 60)
+        _report(on_progress, note_pct, f"Processing note {i + 1}/{total_notes}")
         note_record = linked_note_by_hash(article, draft.content_hash)
         if note_record is None:
             note_record = find_note_by_hash(draft.content_hash)
@@ -122,6 +135,7 @@ def create_article_from_text(
 
         _append_unique(note_ids, note_record.note_id)
 
+    _report(on_progress, 95, "Finalizing")
     return build_ingest_result(
         article_id=article.article_id,
         note_ids=note_ids,

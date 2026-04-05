@@ -41,7 +41,9 @@ def run_job(job_id: str) -> dict:
     job.status = "running"
     job.started_at = timezone.now()
     job.error = ""
-    job.save(update_fields=["status", "started_at", "error"])
+    job.progress_pct = 0
+    job.progress_step = "Starting"
+    job.save(update_fields=["status", "started_at", "error", "progress_pct", "progress_step"])
 
     try:
         result = _dispatch_job(job)
@@ -69,8 +71,10 @@ def run_job(job_id: str) -> dict:
 
     job.status = "completed"
     job.result_json = result
+    job.progress_pct = 100
+    job.progress_step = "Complete"
     job.finished_at = timezone.now()
-    job.save(update_fields=["status", "result_json", "finished_at"])
+    job.save(update_fields=["status", "result_json", "progress_pct", "progress_step", "finished_at"])
     return result
 
 
@@ -87,20 +91,24 @@ def find_active_article_mutation_job(article_id: str) -> IngestionJob | None:
 
 
 def _dispatch_job(job: IngestionJob) -> dict:
+    from apps.jobs.services.progress import make_job_progress_callback
+
+    on_progress = make_job_progress_callback(str(job.job_id))
+
     if job.job_type in ("create_article", "ingest_raw"):
         from apps.jobs.services.article_worker import execute_create_article_job
 
-        return execute_create_article_job(job.payload_json)
+        return execute_create_article_job(job.payload_json, on_progress=on_progress)
 
     if job.job_type == "update_article":
         from apps.jobs.services.article_worker import execute_update_article_job
 
-        return execute_update_article_job(job.payload_json)
+        return execute_update_article_job(job.payload_json, on_progress=on_progress)
 
     if job.job_type == "delete_article":
         from apps.jobs.services.article_worker import execute_delete_article_job
 
-        return execute_delete_article_job(job.payload_json)
+        return execute_delete_article_job(job.payload_json, on_progress=on_progress)
 
     raise ValueError(f"Unsupported job type: {job.job_type}")
 

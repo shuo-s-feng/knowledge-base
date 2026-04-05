@@ -30,6 +30,8 @@ class JobStatusView(APIView):
                 "error": job.error,
                 "result": job.result_json,
                 "created_at": job.created_at.isoformat(),
+                "progress_pct": job.progress_pct,
+                "progress_step": job.progress_step,
                 "started_at": job.started_at.isoformat() if job.started_at else None,
                 "finished_at": job.finished_at.isoformat() if job.finished_at else None,
             }

@@ -26,6 +26,8 @@ class IngestionJob(models.Model):
     payload_json = models.JSONField(default=dict, blank=True)
     result_json = models.JSONField(default=dict, blank=True)
     error = models.TextField(blank=True, default="")
+    progress_pct = models.IntegerField(default=0)
+    progress_step = models.CharField(max_length=100, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)

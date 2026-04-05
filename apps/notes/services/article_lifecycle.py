@@ -18,15 +18,23 @@ from apps.notes.services.normalize import normalize_text
 logger = logging.getLogger("apps.notes")
 
 
-def delete_article(article_id: str) -> dict:
-    """Delete an article and cascade-delete all child notes from every store."""
-    article = Article.objects.get(pk=article_id)
-    note_ids, deleted_note_ids = _detach_article_notes(article)
+def _report(on_progress, pct: int, step: str) -> None:
+    if on_progress:
+        on_progress(pct, step)
 
+
+def delete_article(article_id: str, on_progress=None) -> dict:
+    """Delete an article and cascade-delete all child notes from every store."""
+    _report(on_progress, 10, "Detaching notes")
+    article = Article.objects.get(pk=article_id)
+    note_ids, deleted_note_ids = _detach_article_notes(article, on_progress=on_progress)
+
+    _report(on_progress, 85, "Deleting article records")
     _delete_source_node(article.article_id)
     delete_article_snapshot_for_article(article)
 
     article.delete()
+    _report(on_progress, 95, "Cleanup complete")
     logger.info("Deleted article %s and all child notes", article_id)
     return {
         "article_id": article_id,
@@ -44,6 +52,7 @@ def update_article(
     tags: list[str] | None = None,
     source_type: str | None = None,
     source_uri: str | None = None,
+    on_progress=None,
 ) -> dict:
     """Update an article and return the final state for job consumers."""
     article = Article.objects.get(pk=article_id)
@@ -56,6 +65,7 @@ def update_article(
     note_ids: list[str]
 
     if text_changed:
+        _report(on_progress, 5, "Checking for duplicates")
         normalized = normalize_text(
             raw_text,
             source_uri=next_source_uri,
@@ -69,6 +79,7 @@ def update_article(
         if duplicate_article is not None:
             raise DuplicateContentError("article", duplicate_article.article_id)
 
+        _report(on_progress, 10, "Detaching old notes")
         _detach_article_notes(article)
         _delete_source_node(article.article_id)
 
@@ -80,6 +91,7 @@ def update_article(
             source_uri=next_source_uri,
             source_type=next_source_type,
             article_id=article.article_id,
+            on_progress=on_progress,
         )
         article.refresh_from_db()
         if tags is not None:
@@ -88,6 +100,7 @@ def update_article(
             article.refresh_from_db()
         note_ids = article_note_ids(article)
     else:
+        _report(on_progress, 90, "Updating metadata")
         if title is not None:
             article.title = next_title
         if tags is not None:
@@ -114,11 +127,16 @@ def update_article(
     }
 
 
-def _detach_article_notes(article: Article) -> tuple[list[str], list[str]]:
+def _detach_article_notes(article: Article, on_progress=None) -> tuple[list[str], list[str]]:
     note_ids = article_note_ids(article)
     deleted_note_ids: list[str] = []
 
-    for note in list(article.notes.all()):
+    notes = list(article.notes.all())
+    total = len(notes)
+    for i, note in enumerate(notes):
+        if on_progress and total > 0:
+            pct = 10 + int((i / total) * 70)
+            _report(on_progress, pct, f"Removing note {i + 1}/{total}")
         article.notes.remove(note)
         _unlink_note_source(note.note_id, article.article_id)
         if not note.articles.exists():
