@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.utils import timezone
 
 from apps.notes.models import Article, NoteFile
@@ -58,3 +58,48 @@ def test_ingest_note_command_reuses_existing_canonical_note(tmp_workspace, kb_co
 
     assert f"Reused canonical note {existing.note_id}" in stdout.getvalue()
     assert NoteFile.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_reset_kb_data_command_clears_workspace(tmp_workspace, kb_config_override):
+    (Path(tmp_workspace) / "articles" / "2026").mkdir(parents=True)
+    (Path(tmp_workspace) / "notes" / "2026").mkdir(parents=True)
+    (Path(tmp_workspace) / "articles" / "2026" / "article.md").write_text(
+        "article snapshot",
+        encoding="utf-8",
+    )
+    (Path(tmp_workspace) / "notes" / "2026" / "note.md").write_text(
+        "canonical note",
+        encoding="utf-8",
+    )
+    (Path(tmp_workspace) / "cache" / "tmp.bin").write_text("cache", encoding="utf-8")
+
+    stdout = StringIO()
+    with (
+        patch(
+            "apps.core.management.commands.reset_kb_data.Command._clear_qdrant",
+            return_value="cleared 0 collection(s)",
+        ),
+        patch(
+            "apps.core.management.commands.reset_kb_data.Command._clear_neo4j",
+            return_value="cleared graph data",
+        ),
+        patch("apps.core.management.commands.reset_kb_data.Command._prepare_sqlite_reset"),
+        patch("apps.core.management.commands.reset_kb_data.call_command") as mock_internal_command,
+    ):
+        call_command("reset_kb_data", "--force", stdout=stdout)
+
+    for dirname in ("cache", "notes", "articles", "inbox", "exports"):
+        assert (Path(tmp_workspace) / dirname).is_dir()
+
+    assert not list((Path(tmp_workspace) / "notes").rglob("*.md"))
+    assert not list((Path(tmp_workspace) / "articles").rglob("*.md"))
+    mock_internal_command.assert_called_once_with("migrate", interactive=False, verbosity=0)
+    assert "Reset complete." in stdout.getvalue()
+
+
+@pytest.mark.django_db
+def test_reset_kb_data_command_requires_explicit_confirmation(tmp_workspace, kb_config_override):
+    with patch("builtins.input", return_value="no"):
+        with pytest.raises(CommandError, match="Reset aborted."):
+            call_command("reset_kb_data")
