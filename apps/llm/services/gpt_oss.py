@@ -51,7 +51,7 @@ class GptOssLLMService:
             raw = raw[3:]
         if raw.endswith("```"):
             raw = raw[:-3]
-        return json.loads(raw.strip())
+        return json.loads(raw.strip(), strict=False)
 
 
 class LocalEmbeddingService:
