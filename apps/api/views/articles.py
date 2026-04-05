@@ -4,6 +4,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.api.scoring import note_scoring_fields
 from apps.api.serializers import CreateArticleSerializer
 from apps.jobs.models import IngestionJob
 from apps.jobs.services.job_runner import (
@@ -146,6 +147,8 @@ class ArticleDetailView(APIView):
                     "note_id": n.note_id,
                     "title": n.title,
                     "status": n.status,
+                    "needs_review": n.needs_review,
+                    **note_scoring_fields(n),
                 }
                 for n in child_notes
             ],

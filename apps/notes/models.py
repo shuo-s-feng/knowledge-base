@@ -50,6 +50,11 @@ class NoteFile(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     indexed_at = models.DateTimeField(null=True, blank=True)
+    last_accessed_at = models.DateTimeField(null=True, blank=True)
+    access_count = models.IntegerField(default=0)
+    decay_rate = models.FloatField(null=True, blank=True)
+    credibility = models.FloatField(null=True, blank=True)
+    needs_review = models.BooleanField(default=False, db_index=True)
 
     class Meta:
         ordering = ["-created_at"]
@@ -69,6 +74,41 @@ class ArticleNote(models.Model):
 
     def __str__(self):
         return f"{self.article_id} -> {self.note_id}"
+
+
+class SourceCredibility(models.Model):
+    """Registry of credibility scores for knowledge sources.
+
+    Maps (source_type, domain_pattern) pairs to a credibility multiplier.
+    domain_pattern supports fnmatch-style globs against the source_uri host
+    (e.g. "docs.python.org", "*.medium.com", "*" for catch-all).
+    """
+
+    source_type = models.CharField(max_length=50, blank=True, default="")
+    domain_pattern = models.CharField(max_length=256, blank=True, default="")
+    score = models.FloatField(
+        help_text="Credibility multiplier between 0.0 and 1.0",
+    )
+    label = models.CharField(
+        max_length=128,
+        blank=True,
+        default="",
+        help_text="Human-readable label, e.g. 'Official Python docs'",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["source_type", "domain_pattern"]
+        unique_together = [("source_type", "domain_pattern")]
+
+    def __str__(self):
+        parts = []
+        if self.source_type:
+            parts.append(f"type={self.source_type}")
+        if self.domain_pattern:
+            parts.append(f"domain={self.domain_pattern}")
+        return f"SourceCredibility({', '.join(parts) or 'default'}, score={self.score})"
 
 
 class ChunkRecord(models.Model):

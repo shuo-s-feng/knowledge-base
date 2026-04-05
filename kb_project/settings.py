@@ -101,6 +101,12 @@ KB_CONFIG = {
     "default_top_k": int(os.environ.get("KB_DEFAULT_TOP_K", "8")),
     "enable_text2cypher": os.environ.get("KB_ENABLE_TEXT2CYPHER", "false").lower() == "true",
     "enable_llm_router": os.environ.get("KB_ENABLE_LLM_ROUTER", "false").lower() == "true",
+    "decay_enabled": os.environ.get("KB_DECAY_ENABLED", "false").lower() == "true",
+    "decay_default_lambda": float(os.environ.get("KB_DECAY_DEFAULT_LAMBDA", "0.002")),
+    "decay_floor": float(os.environ.get("KB_DECAY_FLOOR", "0.1")),
+    "decay_review_threshold": float(os.environ.get("KB_DECAY_REVIEW_THRESHOLD", "0.3")),
+    "credibility_enabled": os.environ.get("KB_CREDIBILITY_ENABLED", "false").lower() == "true",
+    "credibility_default": float(os.environ.get("KB_CREDIBILITY_DEFAULT", "0.8")),
 }
 
 # Logging

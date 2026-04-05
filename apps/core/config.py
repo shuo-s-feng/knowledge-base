@@ -18,6 +18,12 @@ class KBConfig:
     default_top_k: int = 8
     enable_text2cypher: bool = False
     enable_llm_router: bool = False
+    decay_enabled: bool = False
+    decay_default_lambda: float = 0.002
+    decay_floor: float = 0.1
+    decay_review_threshold: float = 0.3
+    credibility_enabled: bool = False
+    credibility_default: float = 0.8
 
 
 def get_kb_config() -> KBConfig:
@@ -41,6 +47,12 @@ def get_kb_config() -> KBConfig:
         default_top_k=int(raw.get("default_top_k", 8)),
         enable_text2cypher=raw.get("enable_text2cypher", False),
         enable_llm_router=raw.get("enable_llm_router", False),
+        decay_enabled=raw.get("decay_enabled", False),
+        decay_default_lambda=float(raw.get("decay_default_lambda", 0.002)),
+        decay_floor=float(raw.get("decay_floor", 0.1)),
+        decay_review_threshold=float(raw.get("decay_review_threshold", 0.3)),
+        credibility_enabled=raw.get("credibility_enabled", False),
+        credibility_default=float(raw.get("credibility_default", 0.8)),
     )
     return _kb_config_instance
 

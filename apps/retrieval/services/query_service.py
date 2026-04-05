@@ -5,6 +5,9 @@ import time
 from dataclasses import dataclass, field
 
 from apps.retrieval.modes import RetrievalMode
+from apps.api.scoring import note_scoring_fields
+from apps.retrieval.services.credibility import apply_credibility_to_context
+from apps.retrieval.services.decay import apply_decay_to_context, refresh_note_access
 from apps.retrieval.services.semantic import RetrievalContext
 
 logger = logging.getLogger("apps.retrieval")
@@ -54,8 +57,16 @@ class QueryService:
         else:
             route = RetrievalMode(mode) if mode != "auto" else RetrievalMode.SEMANTIC
 
-        # Retrieve context
+        # Retrieve context and apply knowledge decay
         context = self._retrieve(query, route, top_k)
+        try:
+            context = apply_decay_to_context(context)
+        except Exception as e:
+            logger.warning("Decay scoring failed, using raw scores: %s", e)
+        try:
+            context = apply_credibility_to_context(context)
+        except Exception as e:
+            logger.warning("Credibility scoring failed, using current scores: %s", e)
 
         # Compose answer
         if self._composer:
@@ -65,13 +76,24 @@ class QueryService:
 
         latency_ms = int((time.time() - start) * 1000)
 
+        # Build supporting notes with scoring metadata
+        note_ids_list = [ref.note_id for ref in context.note_refs]
+        note_scoring = {}
+        try:
+            from apps.notes.models import NoteFile
+
+            for n in NoteFile.objects.filter(note_id__in=note_ids_list):
+                note_scoring[n.note_id] = note_scoring_fields(n)
+        except Exception:
+            pass
+
         # Log query
         response = QueryResponse(
             mode_used=route.value if isinstance(route, RetrievalMode) else route,
             summary=composed.get("summary", ""),
             answer=composed.get("answer", ""),
             supporting_notes=[
-                {"note_id": ref.note_id, "title": ref.title}
+                {"note_id": ref.note_id, "title": ref.title, **note_scoring.get(ref.note_id, {})}
                 for ref in context.note_refs
             ],
             provenance=[
@@ -128,6 +150,9 @@ class QueryService:
                 conflicts=response.conflicts,
             )
             response.query_id = str(log.query_id)
+            note_ids = [n["note_id"] for n in response.supporting_notes]
+            if note_ids:
+                refresh_note_access(note_ids)
         except Exception as e:
             logger.warning("Failed to log query: %s", e)
 

@@ -5,6 +5,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.api.scoring import note_scoring_fields
 from apps.core.errors import DuplicateContentError
 from apps.notes.models import NoteFile
 from apps.notes.services.filesystem import load_note
@@ -38,6 +39,10 @@ class NoteListView(APIView):
                 "created_at": note.created_at.isoformat(),
                 "updated_at": note.updated_at.isoformat(),
                 "indexed_at": note.indexed_at.isoformat() if note.indexed_at else None,
+                "last_accessed_at": note.last_accessed_at.isoformat() if note.last_accessed_at else None,
+                "access_count": note.access_count,
+                "needs_review": note.needs_review,
+                **note_scoring_fields(note),
             }
             for note in notes
         ]
@@ -75,6 +80,10 @@ class NoteDetailView(APIView):
             "created_at": note.created_at.isoformat(),
             "updated_at": note.updated_at.isoformat(),
             "indexed_at": note.indexed_at.isoformat() if note.indexed_at else None,
+            "last_accessed_at": note.last_accessed_at.isoformat() if note.last_accessed_at else None,
+            "access_count": note.access_count,
+            "needs_review": note.needs_review,
+            **note_scoring_fields(note),
         }
 
         # Try to load full content
