@@ -45,4 +45,10 @@ class ImageEmbeddingService:
 
     @property
     def embedding_dim(self) -> int:
-        return self._load_model().get_sentence_embedding_dimension()
+        model = self._load_model()
+        dim = model.get_sentence_embedding_dimension()
+        if dim is None:
+            # Fallback: encode a dummy text to determine dimension
+            emb = model.encode(["test"], normalize_embeddings=True)
+            dim = emb.shape[1]
+        return dim

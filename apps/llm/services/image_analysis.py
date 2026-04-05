@@ -24,7 +24,7 @@ class ImageAnalysisService:
             logger.info("Loading image analysis model: %s on %s", model_id, device)
             self._processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
             self._model = AutoModelForCausalLM.from_pretrained(
-                model_id, trust_remote_code=True
+                model_id, trust_remote_code=True, attn_implementation="eager"
             ).to(device)
         return self._model, self._processor
 
@@ -41,7 +41,8 @@ class ImageAnalysisService:
             input_ids=inputs["input_ids"],
             pixel_values=inputs["pixel_values"],
             max_new_tokens=512,
-            num_beams=3,
+            num_beams=1,
+            use_cache=False,
         )
         generated_text = processor.batch_decode(generated_ids, skip_special_tokens=False)[0]
         parsed = processor.post_process_generation(

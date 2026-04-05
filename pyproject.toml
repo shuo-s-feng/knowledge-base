@@ -22,9 +22,12 @@ dependencies = [
     "django-cors-headers>=4.0",
     "mcp>=1.0",
     "uvicorn>=0.30",
-    "transformers>=4.40",
+    "transformers>=4.40,<5.0",
     "Pillow>=10.0",
     "accelerate>=0.30",
+    "einops>=0.7",
+    "timm>=0.9",
+    "torchvision>=0.18",
 ]
 
 [dependency-groups]
