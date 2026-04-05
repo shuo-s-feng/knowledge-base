@@ -24,7 +24,7 @@ class KBConfig:
     decay_review_threshold: float = 0.3
     credibility_enabled: bool = False
     credibility_default: float = 0.8
-    enable_image_understanding: bool = False
+    enable_image_understanding: bool = True
     image_caption_model: str = "microsoft/Florence-2-base"
     image_caption_device: str = "cpu"
     image_embedding_model: str = "jinaai/jina-clip-v2"
