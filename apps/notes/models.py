@@ -111,6 +111,30 @@ class SourceCredibility(models.Model):
         return f"SourceCredibility({', '.join(parts) or 'default'}, score={self.score})"
 
 
+class Image(models.Model):
+    image_id = models.CharField(max_length=64, primary_key=True)
+    original_url = models.CharField(max_length=2048, blank=True, default="")
+    filename = models.CharField(max_length=512)
+    content_hash = models.CharField(max_length=64, db_index=True)
+    content_type = models.CharField(max_length=128, default="image/png")
+    size_bytes = models.IntegerField(default=0)
+    article = models.ForeignKey(
+        Article, on_delete=models.SET_NULL, null=True, blank=True, related_name="images"
+    )
+    caption = models.TextField(blank=True, default="")
+    ocr_text = models.TextField(blank=True, default="")
+    description = models.TextField(blank=True, default="")
+    analyzed_at = models.DateTimeField(null=True, blank=True)
+    caption_model = models.CharField(max_length=128, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.image_id}: {self.filename}"
+
+
 class ChunkRecord(models.Model):
     chunk_id = models.CharField(max_length=128, primary_key=True)
     note = models.ForeignKey(NoteFile, on_delete=models.CASCADE, related_name="chunks")

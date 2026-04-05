@@ -26,6 +26,7 @@ from apps.notes.services.indexing import (
     index_note_vectors,
     link_note_to_article_source,
 )
+from apps.notes.services.image_extraction import extract_and_localize_images
 from apps.notes.services.normalize import normalize_text
 
 logger = logging.getLogger("apps.notes")
@@ -46,6 +47,9 @@ def create_article_from_text(
 ) -> dict:
     """Create or refresh an article and its canonical child notes."""
     config = get_kb_config()
+
+    _report(on_progress, 3, "Extracting images")
+    text = extract_and_localize_images(text, article_id=article_id)
 
     _report(on_progress, 5, "Normalizing text")
     normalized = normalize_text(
@@ -104,6 +108,12 @@ def create_article_from_text(
                 )
 
     ensure_article_snapshot(article)
+
+    if config.enable_image_understanding:
+        from apps.notes.services.image_indexing import index_article_images
+
+        _report(on_progress, 33, "Analyzing images")
+        index_article_images(article.article_id, config)
 
     note_ids: list[str] = []
     created_note_ids: list[str] = []
