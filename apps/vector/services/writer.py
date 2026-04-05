@@ -74,6 +74,56 @@ def delete_note_chunks(adapter: QdrantAdapter, note_id: str) -> None:
     logger.info("Deleted chunks for note %s", note_id)
 
 
+def upsert_image_vectors(
+    adapter: QdrantAdapter,
+    image_dicts: list[dict],
+    embeddings: list[list[float]],
+) -> None:
+    """Upsert image vectors into the image_vectors collection."""
+    from apps.vector.services.collections import COLLECTION_IMAGE_VECTORS
+
+    if len(image_dicts) != len(embeddings):
+        raise ValueError(
+            f"image_dicts ({len(image_dicts)}) and embeddings ({len(embeddings)}) must have same length"
+        )
+
+    points = []
+    for img, vector in zip(image_dicts, embeddings):
+        point = PointStruct(
+            id=_chunk_id_to_int(img["image_id"]),
+            vector=vector,
+            payload={
+                "image_id": img["image_id"],
+                "article_id": img.get("article_id", ""),
+                "caption": img.get("caption", ""),
+                "description": img.get("description", ""),
+                "content_type": img.get("content_type", ""),
+            },
+        )
+        points.append(point)
+
+    adapter.client.upsert(
+        collection_name=COLLECTION_IMAGE_VECTORS,
+        points=points,
+    )
+    logger.info("Upserted %d image vectors", len(points))
+
+
+def delete_image_vectors(adapter: QdrantAdapter, image_id: str) -> None:
+    """Delete vectors for a specific image from Qdrant."""
+    from qdrant_client.models import FieldCondition, Filter, MatchValue
+
+    from apps.vector.services.collections import COLLECTION_IMAGE_VECTORS
+
+    adapter.client.delete(
+        collection_name=COLLECTION_IMAGE_VECTORS,
+        points_selector=Filter(
+            must=[FieldCondition(key="image_id", match=MatchValue(value=image_id))]
+        ),
+    )
+    logger.info("Deleted image vectors for %s", image_id)
+
+
 def _chunk_id_to_int(chunk_id: str) -> int:
     """Convert a chunk_id string to a deterministic integer for Qdrant point ID."""
     import hashlib

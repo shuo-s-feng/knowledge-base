@@ -22,6 +22,7 @@ class QueryResponse:
     supporting_notes: list[dict] = field(default_factory=list)
     provenance: list[dict] = field(default_factory=list)
     conflicts: list[dict] = field(default_factory=list)
+    image_results: list[dict] = field(default_factory=list)
     latency_ms: int = 0
 
 
@@ -87,11 +88,23 @@ class QueryService:
         except Exception:
             pass
 
+        # Build image results from context
+        image_results = [
+            {
+                "image_id": img["image_id"],
+                "url": img["url"],
+                "caption": img.get("caption", ""),
+                "score": img.get("score", 0),
+            }
+            for img in getattr(context, "images", [])
+        ]
+
         # Log query
         response = QueryResponse(
             mode_used=route.value if isinstance(route, RetrievalMode) else route,
             summary=composed.get("summary", ""),
             answer=composed.get("answer", ""),
+            image_results=image_results,
             supporting_notes=[
                 {"note_id": ref.note_id, "title": ref.title, **note_scoring.get(ref.note_id, {})}
                 for ref in context.note_refs

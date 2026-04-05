@@ -78,6 +78,9 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Static files
 STATIC_URL = "static/"
 
+# Max upload size for image uploads (10 MB)
+DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+
 # REST Framework
 REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
@@ -107,6 +110,11 @@ KB_CONFIG = {
     "decay_review_threshold": float(os.environ.get("KB_DECAY_REVIEW_THRESHOLD", "0.3")),
     "credibility_enabled": os.environ.get("KB_CREDIBILITY_ENABLED", "false").lower() == "true",
     "credibility_default": float(os.environ.get("KB_CREDIBILITY_DEFAULT", "0.8")),
+    "enable_image_understanding": os.environ.get("KB_IMAGE_UNDERSTANDING", "false").lower() == "true",
+    "image_caption_model": os.environ.get("KB_IMAGE_CAPTION_MODEL", "microsoft/Florence-2-base"),
+    "image_caption_device": os.environ.get("KB_IMAGE_CAPTION_DEVICE", "cpu"),
+    "image_embedding_model": os.environ.get("KB_IMAGE_EMBEDDING_MODEL", "jinaai/jina-clip-v2"),
+    "image_embedding_device": os.environ.get("KB_IMAGE_EMBEDDING_DEVICE", "cpu"),
 }
 
 # Logging

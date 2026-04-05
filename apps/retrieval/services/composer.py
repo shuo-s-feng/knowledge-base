@@ -73,6 +73,13 @@ class AnswerComposer:
                     f"{ent.get('description', '')}"
                 )
 
+        if context.images:
+            parts.append("\n### Relevant Images")
+            for img in context.images:
+                parts.append(
+                    f"- **Image** [{img['image_id']}]({img['url']}): {img['description']}"
+                )
+
         return "\n\n".join(parts)
 
     def _fallback_compose(self, context: RetrievalContext) -> dict:

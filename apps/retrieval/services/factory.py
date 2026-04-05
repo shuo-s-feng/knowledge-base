@@ -36,6 +36,16 @@ def build_query_service():
     except Exception as exc:
         logger.warning("Could not build semantic retriever: %s", exc)
 
+    if config.enable_image_understanding and semantic is not None:
+        try:
+            from apps.llm.services.image_embedding import ImageEmbeddingService
+            from apps.retrieval.services.semantic import ImageAwareRetriever
+
+            image_embedder = ImageEmbeddingService(config)
+            semantic = ImageAwareRetriever(semantic, qdrant, image_embedder)
+        except Exception as exc:
+            logger.warning("Could not build image-aware retriever: %s", exc)
+
     graph_expander = None
     try:
         from apps.graph.services.neo4j_client import Neo4jAdapter

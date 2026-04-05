@@ -24,6 +24,11 @@ class KBConfig:
     decay_review_threshold: float = 0.3
     credibility_enabled: bool = False
     credibility_default: float = 0.8
+    enable_image_understanding: bool = False
+    image_caption_model: str = "microsoft/Florence-2-base"
+    image_caption_device: str = "cpu"
+    image_embedding_model: str = "jinaai/jina-clip-v2"
+    image_embedding_device: str = "cpu"
 
 
 def get_kb_config() -> KBConfig:
@@ -53,6 +58,11 @@ def get_kb_config() -> KBConfig:
         decay_review_threshold=float(raw.get("decay_review_threshold", 0.3)),
         credibility_enabled=raw.get("credibility_enabled", False),
         credibility_default=float(raw.get("credibility_default", 0.8)),
+        enable_image_understanding=raw.get("enable_image_understanding", False),
+        image_caption_model=raw.get("image_caption_model", "microsoft/Florence-2-base"),
+        image_caption_device=raw.get("image_caption_device", "cpu"),
+        image_embedding_model=raw.get("image_embedding_model", "jinaai/jina-clip-v2"),
+        image_embedding_device=raw.get("image_embedding_device", "cpu"),
     )
     return _kb_config_instance
 

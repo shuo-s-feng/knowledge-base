@@ -33,3 +33,4 @@ Return valid JSON matching this schema:
 - Never invent or fabricate source references
 - Merge overlapping information from multiple chunks into coherent prose
 - Use the same language as the user's query
+- If images are included in the context, reference them using ![description](/api/images/<image_id>) when directly relevant to the answer

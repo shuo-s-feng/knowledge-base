@@ -18,6 +18,15 @@ class SearchResult:
     payload: dict = field(default_factory=dict)
 
 
+@dataclass
+class ImageSearchResult:
+    image_id: str
+    score: float
+    caption: str
+    description: str
+    payload: dict = field(default_factory=dict)
+
+
 def semantic_search(
     adapter: QdrantAdapter,
     query_embedding: list[float],
@@ -59,6 +68,40 @@ def semantic_search(
                 note_id=payload.get("note_id", ""),
                 score=hit.score,
                 text=payload.get("text", ""),
+                payload=payload,
+            )
+        )
+
+    return results
+
+
+def image_search(
+    adapter: QdrantAdapter,
+    query_embedding: list[float],
+    top_k: int = 4,
+) -> list[ImageSearchResult]:
+    """Search the image_vectors collection for similar images."""
+    from apps.vector.services.collections import COLLECTION_IMAGE_VECTORS
+
+    try:
+        hits = adapter.client.query_points(
+            collection_name=COLLECTION_IMAGE_VECTORS,
+            query=query_embedding,
+            limit=top_k,
+        )
+    except Exception:
+        logger.warning("Image search failed (collection may not exist yet)")
+        return []
+
+    results = []
+    for hit in hits.points:
+        payload = hit.payload or {}
+        results.append(
+            ImageSearchResult(
+                image_id=payload.get("image_id", ""),
+                score=hit.score,
+                caption=payload.get("caption", ""),
+                description=payload.get("description", ""),
                 payload=payload,
             )
         )

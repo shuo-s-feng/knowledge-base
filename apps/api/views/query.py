@@ -35,6 +35,7 @@ class QueryView(APIView):
                     "supporting_notes": response.supporting_notes,
                     "provenance": response.provenance,
                     "conflicts": response.conflicts,
+                    "image_results": response.image_results,
                     "latency_ms": response.latency_ms,
                 },
                 status=status.HTTP_200_OK,
