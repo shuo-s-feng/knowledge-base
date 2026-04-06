@@ -11,6 +11,7 @@ class IngestionJob(models.Model):
         ("reindex_note", "Reindex Note"),
         ("rebuild_graph", "Rebuild Graph"),
         ("rebuild_vectors", "Rebuild Vectors"),
+        ("query", "Query"),
     ]
 
     STATUS_CHOICES = [

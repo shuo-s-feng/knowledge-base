@@ -110,6 +110,11 @@ def _dispatch_job(job: IngestionJob) -> dict:
 
         return execute_delete_article_job(job.payload_json, on_progress=on_progress)
 
+    if job.job_type == "query":
+        from apps.jobs.services.query_worker import execute_query_job
+
+        return execute_query_job(job.payload_json, on_progress=on_progress)
+
     raise ValueError(f"Unsupported job type: {job.job_type}")
 
 

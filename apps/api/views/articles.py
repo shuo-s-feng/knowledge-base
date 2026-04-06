@@ -230,6 +230,40 @@ class ArticleDetailView(APIView):
             )
 
 
+class ArticleActiveJobView(APIView):
+    """GET /api/articles/{article_id}/active-job — Return the active job for an article, if any."""
+
+    ACTIVE_JOB_TYPES = ("create_article", "update_article", "delete_article")
+    ACTIVE_STATUSES = ("queued", "running")
+
+    def get(self, request, article_id):
+        job = (
+            IngestionJob.objects.filter(
+                job_type__in=self.ACTIVE_JOB_TYPES,
+                status__in=self.ACTIVE_STATUSES,
+                payload_json__article_id=article_id,
+            )
+            .order_by("-created_at")
+            .first()
+        )
+
+        if job is None:
+            return Response(status=status.HTTP_204_NO_CONTENT)
+
+        return Response({
+            "job_id": str(job.job_id),
+            "job_type": job.job_type,
+            "status": job.status,
+            "error": job.error,
+            "result": job.result_json,
+            "progress_pct": job.progress_pct,
+            "progress_step": job.progress_step,
+            "created_at": job.created_at.isoformat(),
+            "started_at": job.started_at.isoformat() if job.started_at else None,
+            "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+        })
+
+
 def _article_mutation_conflict(article_id: str, job: IngestionJob) -> Response:
     return Response(
         {

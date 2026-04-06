@@ -4,6 +4,8 @@ import logging
 import time
 from dataclasses import dataclass, field
 
+from typing import Callable
+
 from apps.retrieval.modes import RetrievalMode
 from apps.api.scoring import note_scoring_fields
 from apps.retrieval.services.credibility import apply_credibility_to_context
@@ -11,6 +13,11 @@ from apps.retrieval.services.decay import apply_decay_to_context, refresh_note_a
 from apps.retrieval.services.semantic import RetrievalContext
 
 logger = logging.getLogger("apps.retrieval")
+
+
+def _report(on_progress: Callable[[int, str], None] | None, pct: int, step: str) -> None:
+    if on_progress:
+        on_progress(pct, step)
 
 
 @dataclass
@@ -48,18 +55,22 @@ class QueryService:
         query: str,
         mode: str = "auto",
         top_k: int = 8,
+        on_progress: Callable[[int, str], None] | None = None,
     ) -> QueryResponse:
         """Execute the full query pipeline."""
         start = time.time()
 
         # Route the query
+        _report(on_progress, 5, "Routing query...")
         if mode == "auto" and self._planner:
             route = self._planner.choose(query, requested_mode=mode)
         else:
             route = RetrievalMode(mode) if mode != "auto" else RetrievalMode.SEMANTIC
 
         # Retrieve context and apply knowledge decay
-        context = self._retrieve(query, route, top_k)
+        _report(on_progress, 15, "Searching knowledge base...")
+        context = self._retrieve(query, route, top_k, on_progress=on_progress)
+        _report(on_progress, 45, "Scoring results...")
         try:
             context = apply_decay_to_context(context)
         except Exception as e:
@@ -70,11 +81,13 @@ class QueryService:
             logger.warning("Credibility scoring failed, using current scores: %s", e)
 
         # Compose answer
+        _report(on_progress, 60, "Composing answer...")
         if self._composer:
             composed = self._composer.compose(query=query, context=context)
         else:
             composed = _fallback_compose(query, context)
 
+        _report(on_progress, 90, "Finalizing...")
         latency_ms = int((time.time() - start) * 1000)
 
         # Build supporting notes with scoring metadata
@@ -120,12 +133,19 @@ class QueryService:
         self._log_query(query, response)
         return response
 
-    def _retrieve(self, query: str, route: RetrievalMode, top_k: int) -> RetrievalContext:
+    def _retrieve(
+        self,
+        query: str,
+        route: RetrievalMode,
+        top_k: int,
+        on_progress: Callable[[int, str], None] | None = None,
+    ) -> RetrievalContext:
         if route == RetrievalMode.SEMANTIC:
             return self._search_with_fallback(query, top_k)
         elif route == RetrievalMode.SEMANTIC_PLUS_GRAPH:
             seed = self._search_with_fallback(query, top_k)
             if self._graph_expander:
+                _report(on_progress, 35, "Expanding with graph...")
                 try:
                     return self._graph_expander.expand(query, seed)
                 except Exception as e:
