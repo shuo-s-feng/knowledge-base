@@ -11,8 +11,8 @@ class KBConfig:
     neo4j_username: str = "neo4j"
     neo4j_password: str = "please-change-me"
     qdrant_url: str = "http://localhost:6333"
-    llm_base_url: str = "http://localhost:8000/v1"
-    llm_model: str = "gpt-oss-20b"
+    llm_base_url: str = "http://localhost:11434/v1"
+    llm_model: str = "gpt-oss:20b"
     embedding_model: str = "BAAI/bge-m3"
     embedding_device: str = "cpu"
     default_top_k: int = 8

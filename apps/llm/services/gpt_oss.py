@@ -17,7 +17,7 @@ class GptOssLLMService:
         self._config = config or get_kb_config()
         self._client = httpx.Client(
             base_url=self._config.llm_base_url,
-            timeout=120.0,
+            timeout=600.0,
         )
 
     def complete(self, messages: list[dict], **kwargs) -> str:
