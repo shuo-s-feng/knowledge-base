@@ -168,8 +168,9 @@ def test_apply_disabled(settings):
     settings.KB_CONFIG = {**settings.KB_CONFIG, "credibility_enabled": False}
     reset_kb_config()
     ctx = _make_context([("n1", 0.9)])
-    result = apply_credibility_to_context(ctx)
+    result, mults = apply_credibility_to_context(ctx)
     assert result.chunks[0].score == 0.9
+    assert mults == {}
 
 
 @pytest.mark.django_db
@@ -191,9 +192,10 @@ def test_apply_modifies_scores(settings, kb_config_override):
     )
 
     ctx = _make_context([("blog-note", 0.9)])
-    result = apply_credibility_to_context(ctx)
+    result, mults = apply_credibility_to_context(ctx)
 
     assert result.chunks[0].score == pytest.approx(0.45)  # 0.9 * 0.5
+    assert mults["blog-note"] == pytest.approx(0.5)
 
 
 @pytest.mark.django_db
@@ -202,7 +204,7 @@ def test_apply_missing_note_uses_default(settings):
     reset_kb_config()
 
     ctx = _make_context([("nonexistent", 1.0)])
-    result = apply_credibility_to_context(ctx)
+    result, mults = apply_credibility_to_context(ctx)
     assert result.chunks[0].score == pytest.approx(0.8)  # default
 
 
@@ -234,7 +236,7 @@ def test_apply_resorts_note_refs(settings, kb_config_override):
 
     # Untrusted has higher raw score
     ctx = _make_context([("untrusted", 0.95), ("trusted", 0.70)])
-    result = apply_credibility_to_context(ctx)
+    result, mults = apply_credibility_to_context(ctx)
 
     # After credibility: untrusted=0.95*0.3=0.285, trusted=0.70*1.0=0.70
     assert result.note_refs[0].note_id == "trusted"
@@ -257,7 +259,7 @@ def test_per_note_credibility_override_in_context(settings, kb_config_override):
     )
 
     ctx = _make_context([("manual-trust", 0.6)])
-    result = apply_credibility_to_context(ctx)
+    result, mults = apply_credibility_to_context(ctx)
     assert result.chunks[0].score == pytest.approx(0.6)  # 0.6 * 1.0
 
 

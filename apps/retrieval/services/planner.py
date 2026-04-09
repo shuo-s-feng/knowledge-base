@@ -3,10 +3,19 @@ from __future__ import annotations
 import json
 import logging
 import re
+from dataclasses import dataclass, field
 
 from apps.retrieval.modes import RetrievalMode
 
 logger = logging.getLogger("apps.retrieval")
+
+
+@dataclass
+class RoutingResult:
+    mode: RetrievalMode
+    method: str = "heuristic"  # "heuristic" or "llm"
+    reason: str = ""
+    matched_keywords: list[str] = field(default_factory=list)
 
 # Keywords that suggest structural/graph queries
 _STRUCTURAL_PHRASES = [
@@ -52,10 +61,10 @@ class RetrievalPlanner:
         self._llm = llm_service
         self._use_llm_router = use_llm_router
 
-    def choose(self, query: str, requested_mode: str = "auto") -> RetrievalMode:
+    def choose(self, query: str, requested_mode: str = "auto") -> RoutingResult:
         """Choose the retrieval strategy for a query."""
         if requested_mode != "auto":
-            return RetrievalMode(requested_mode)
+            return RoutingResult(mode=RetrievalMode(requested_mode), method="explicit", reason="User-specified mode")
 
         if self._use_llm_router and self._llm is not None:
             result = self._llm_choose(query)
@@ -69,7 +78,7 @@ class RetrievalPlanner:
     # LLM-based routing
     # ------------------------------------------------------------------
 
-    def _llm_choose(self, query: str) -> RetrievalMode | None:
+    def _llm_choose(self, query: str) -> RoutingResult | None:
         """Ask the LLM to pick a retrieval mode. Returns None on failure."""
         try:
             messages = [
@@ -78,8 +87,9 @@ class RetrievalPlanner:
             raw = self._llm.complete_json(messages)
             mode_str = raw.get("mode", "").strip()
             mode = RetrievalMode(mode_str)
-            logger.info("LLM router chose %s — %s", mode.value, raw.get("reason", ""))
-            return mode
+            reason = raw.get("reason", "")
+            logger.info("LLM router chose %s — %s", mode.value, reason)
+            return RoutingResult(mode=mode, method="llm", reason=reason)
         except (ValueError, KeyError, json.JSONDecodeError) as e:
             logger.warning("LLM router returned invalid mode: %s", e)
             return None
@@ -91,22 +101,39 @@ class RetrievalPlanner:
     # Heuristic routing (original logic)
     # ------------------------------------------------------------------
 
-    def _heuristic_choose(self, query: str) -> RetrievalMode:
+    def _heuristic_choose(self, query: str) -> RoutingResult:
         q_lower = query.lower()
+        matched: list[str] = []
 
         # Check for structural language -> cypher
-        structural_score = sum(1 for p in _STRUCTURAL_PATTERNS if p.search(q_lower))
-        if structural_score >= 2:
-            return RetrievalMode.CYPHER
+        structural_matches = [p.pattern for p in _STRUCTURAL_PATTERNS if p.search(q_lower)]
+        relation_matches = [p.pattern for p in _RELATION_PATTERNS if p.search(q_lower)]
+        matched = structural_matches + relation_matches
 
-        # Check for relation-heavy language -> semantic_plus_graph
-        relation_score = sum(1 for p in _RELATION_PATTERNS if p.search(q_lower))
-        if relation_score >= 1 or structural_score >= 1:
-            return RetrievalMode.SEMANTIC_PLUS_GRAPH
+        if len(structural_matches) >= 2:
+            return RoutingResult(
+                mode=RetrievalMode.CYPHER, method="heuristic",
+                reason=f"Structural keywords matched ({len(structural_matches)})",
+                matched_keywords=matched,
+            )
+
+        if len(relation_matches) >= 1 or len(structural_matches) >= 1:
+            return RoutingResult(
+                mode=RetrievalMode.SEMANTIC_PLUS_GRAPH, method="heuristic",
+                reason="Relation/structural keywords detected",
+                matched_keywords=matched,
+            )
 
         # Check for question complexity (multiple concepts)
         caps = re.findall(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\b", query)
         if len(caps) >= 3:
-            return RetrievalMode.SEMANTIC_PLUS_GRAPH
+            return RoutingResult(
+                mode=RetrievalMode.SEMANTIC_PLUS_GRAPH, method="heuristic",
+                reason=f"Multiple named concepts detected ({len(caps)})",
+                matched_keywords=[c for c in caps],
+            )
 
-        return RetrievalMode.SEMANTIC
+        return RoutingResult(
+            mode=RetrievalMode.SEMANTIC, method="heuristic",
+            reason="Default semantic — no structural/relation signals",
+        )

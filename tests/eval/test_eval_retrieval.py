@@ -23,10 +23,10 @@ def test_routing_accuracy():
     for case in data["queries"]:
         result = planner.choose(case["query"])
         expected = RetrievalMode(case["expected_mode"])
-        if result == expected:
+        if result.mode == expected:
             correct += 1
         else:
-            print(f"MISMATCH: '{case['query']}' expected={expected.value} got={result.value}")
+            print(f"MISMATCH: '{case['query']}' expected={expected.value} got={result.mode.value}")
 
     accuracy = correct / total
     print(f"\nRouting accuracy: {correct}/{total} = {accuracy:.0%}")

@@ -79,14 +79,14 @@ def resolve_credibility(
     return cfg.credibility_default
 
 
-def apply_credibility_to_context(context):
+def apply_credibility_to_context(context) -> tuple:
     """Apply credibility multipliers to all chunks and note_refs in a RetrievalContext.
 
-    No-op when credibility_enabled is False.
+    Returns (context, multipliers_dict). No-op when credibility_enabled is False.
     """
     cfg = get_kb_config()
     if not cfg.credibility_enabled:
-        return context
+        return context, {}
 
     from apps.notes.models import NoteFile
 
@@ -94,7 +94,7 @@ def apply_credibility_to_context(context):
     note_ids |= {r.note_id for r in context.note_refs}
 
     if not note_ids:
-        return context
+        return context, {}
 
     notes = NoteFile.objects.filter(note_id__in=note_ids).values(
         "note_id", "source_type", "source_uri", "credibility"
@@ -119,4 +119,4 @@ def apply_credibility_to_context(context):
 
     context.note_refs.sort(key=lambda r: r.score, reverse=True)
 
-    return context
+    return context, multipliers

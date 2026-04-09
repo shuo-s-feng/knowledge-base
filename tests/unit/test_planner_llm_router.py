@@ -16,19 +16,24 @@ def _make_mock_llm(return_value=None, side_effect=None):
 def test_llm_router_chooses_semantic():
     llm = _make_mock_llm({"mode": "semantic", "reason": "simple lookup"})
     planner = RetrievalPlanner(llm_service=llm, use_llm_router=True)
-    assert planner.choose("What is GraphRAG?") == RetrievalMode.SEMANTIC
+    result = planner.choose("What is GraphRAG?")
+    assert result.mode == RetrievalMode.SEMANTIC
+    assert result.method == "llm"
+    assert result.reason == "simple lookup"
 
 
 def test_llm_router_chooses_semantic_plus_graph():
     llm = _make_mock_llm({"mode": "semantic_plus_graph", "reason": "multi-hop"})
     planner = RetrievalPlanner(llm_service=llm, use_llm_router=True)
-    assert planner.choose("How do X and Y relate?") == RetrievalMode.SEMANTIC_PLUS_GRAPH
+    result = planner.choose("How do X and Y relate?")
+    assert result.mode == RetrievalMode.SEMANTIC_PLUS_GRAPH
 
 
 def test_llm_router_chooses_cypher():
     llm = _make_mock_llm({"mode": "cypher", "reason": "structural"})
     planner = RetrievalPlanner(llm_service=llm, use_llm_router=True)
-    assert planner.choose("Which notes were superseded?") == RetrievalMode.CYPHER
+    result = planner.choose("Which notes were superseded?")
+    assert result.mode == RetrievalMode.CYPHER
 
 
 def test_llm_router_falls_back_on_invalid_mode():
@@ -36,21 +41,21 @@ def test_llm_router_falls_back_on_invalid_mode():
     planner = RetrievalPlanner(llm_service=llm, use_llm_router=True)
     # Should fall back to heuristic — "summarize my notes" → semantic
     result = planner.choose("summarize my notes")
-    assert result == RetrievalMode.SEMANTIC
+    assert result.mode == RetrievalMode.SEMANTIC
 
 
 def test_llm_router_falls_back_on_exception():
     llm = _make_mock_llm(side_effect=RuntimeError("LLM down"))
     planner = RetrievalPlanner(llm_service=llm, use_llm_router=True)
     result = planner.choose("What is GraphRAG?")
-    assert result == RetrievalMode.SEMANTIC
+    assert result.mode == RetrievalMode.SEMANTIC
 
 
 def test_llm_router_falls_back_on_missing_key():
     llm = _make_mock_llm({"bad_key": "data"})
     planner = RetrievalPlanner(llm_service=llm, use_llm_router=True)
     result = planner.choose("summarize my notes")
-    assert result == RetrievalMode.SEMANTIC
+    assert result.mode == RetrievalMode.SEMANTIC
 
 
 def test_llm_router_disabled_by_default():
@@ -58,10 +63,10 @@ def test_llm_router_disabled_by_default():
     planner = RetrievalPlanner(llm_service=llm, use_llm_router=False)
     result = planner.choose("summarize my notes")
     llm.complete_json.assert_not_called()
-    assert result == RetrievalMode.SEMANTIC
+    assert result.mode == RetrievalMode.SEMANTIC
 
 
 def test_llm_router_skipped_when_no_llm():
     planner = RetrievalPlanner(llm_service=None, use_llm_router=True)
     result = planner.choose("summarize my notes")
-    assert result == RetrievalMode.SEMANTIC
+    assert result.mode == RetrievalMode.SEMANTIC

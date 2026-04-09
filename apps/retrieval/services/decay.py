@@ -76,14 +76,14 @@ def compute_decay_multiplier(
     return max(params.floor, raw)
 
 
-def apply_decay_to_context(context):
+def apply_decay_to_context(context) -> tuple:
     """Apply decay multipliers to all chunks and note_refs in a RetrievalContext.
 
-    No-op when decay_enabled is False or when metadata is unavailable.
+    Returns (context, multipliers_dict). No-op when decay_enabled is False.
     """
     cfg = get_kb_config()
     if not cfg.decay_enabled:
-        return context
+        return context, {}
 
     from apps.notes.models import NoteFile
 
@@ -91,7 +91,7 @@ def apply_decay_to_context(context):
     note_ids |= {r.note_id for r in context.note_refs}
 
     if not note_ids:
-        return context
+        return context, {}
 
     notes = NoteFile.objects.filter(note_id__in=note_ids).values(
         "note_id", "tags", "created_at", "updated_at", "last_accessed_at", "decay_rate"
@@ -124,7 +124,7 @@ def apply_decay_to_context(context):
 
     context.note_refs.sort(key=lambda r: r.score, reverse=True)
 
-    return context
+    return context, multipliers
 
 
 def refresh_note_access(note_ids: list[str]) -> None:

@@ -34,5 +34,6 @@ def execute_query_job(
         "provenance": response.provenance,
         "conflicts": response.conflicts,
         "image_results": response.image_results,
+        "trace_steps": response.trace_steps,
         "latency_ms": response.latency_ms,
     }

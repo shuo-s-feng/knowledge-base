@@ -29,8 +29,10 @@ def test_finds_related_entities():
     expander = GraphExpander(neo4j)
     result = expander.expand("test", _make_seed())
 
-    assert len(result.entities) == 1
-    assert result.entities[0]["name"] == "Neo4j"
+    assert len(result.context.entities) == 1
+    assert result.context.entities[0]["name"] == "Neo4j"
+    assert len(result.entities_found) == 1
+    assert result.entities_found[0]["name"] == "Neo4j"
 
 
 def test_finds_related_chunks():
@@ -43,8 +45,10 @@ def test_finds_related_chunks():
     expander = GraphExpander(neo4j)
     result = expander.expand("test", _make_seed())
 
-    assert len(result.chunks) == 2  # seed c1 + expanded c2
-    assert result.mode == RetrievalMode.SEMANTIC_PLUS_GRAPH
+    assert len(result.context.chunks) == 2  # seed c1 + expanded c2
+    assert result.context.mode == RetrievalMode.SEMANTIC_PLUS_GRAPH
+    assert result.related_chunk_count == 1
+    assert "n2" in result.related_note_ids
 
 
 def test_skips_duplicate_chunks():
@@ -57,7 +61,7 @@ def test_skips_duplicate_chunks():
     expander = GraphExpander(neo4j)
     result = expander.expand("test", _make_seed())
 
-    assert len(result.chunks) == 1  # c1 not duplicated
+    assert len(result.context.chunks) == 1  # c1 not duplicated
 
 
 def test_empty_seed_returns_unchanged():
@@ -68,7 +72,7 @@ def test_empty_seed_returns_unchanged():
     result = expander.expand("test", seed)
 
     neo4j.run_cypher.assert_not_called()
-    assert result is seed
+    assert result.context is seed
 
 
 def test_handles_entity_query_failure():
@@ -81,7 +85,7 @@ def test_handles_entity_query_failure():
     expander = GraphExpander(neo4j)
     result = expander.expand("test", _make_seed())
 
-    assert result.entities == []
+    assert result.context.entities == []
 
 
 def test_handles_chunk_query_failure():
@@ -94,4 +98,4 @@ def test_handles_chunk_query_failure():
     expander = GraphExpander(neo4j)
     result = expander.expand("test", _make_seed())
 
-    assert len(result.chunks) == 1  # only seed chunk
+    assert len(result.context.chunks) == 1  # only seed chunk

@@ -11,6 +11,7 @@ from apps.api.scoring import note_scoring_fields
 from apps.retrieval.services.credibility import apply_credibility_to_context
 from apps.retrieval.services.decay import apply_decay_to_context, refresh_note_access
 from apps.retrieval.services.semantic import RetrievalContext
+from apps.retrieval.services.trace import QueryTrace
 
 logger = logging.getLogger("apps.retrieval")
 
@@ -30,6 +31,7 @@ class QueryResponse:
     provenance: list[dict] = field(default_factory=list)
     conflicts: list[dict] = field(default_factory=list)
     image_results: list[dict] = field(default_factory=list)
+    trace_steps: list[dict] = field(default_factory=list)
     latency_ms: int = 0
 
 
@@ -59,33 +61,59 @@ class QueryService:
     ) -> QueryResponse:
         """Execute the full query pipeline."""
         start = time.time()
+        trace = QueryTrace()
 
         # Route the query
         _report(on_progress, 5, "Routing query...")
-        if mode == "auto" and self._planner:
-            route = self._planner.choose(query, requested_mode=mode)
-        else:
-            route = RetrievalMode(mode) if mode != "auto" else RetrievalMode.SEMANTIC
+        with trace.step("routing") as td:
+            if mode == "auto" and self._planner:
+                routing_result = self._planner.choose(query, requested_mode=mode)
+            else:
+                from apps.retrieval.services.planner import RoutingResult
+                m = RetrievalMode(mode) if mode != "auto" else RetrievalMode.SEMANTIC
+                routing_result = RoutingResult(mode=m, method="explicit", reason="User-specified mode")
+            route = routing_result.mode
+            td["mode"] = route.value
+            td["method"] = routing_result.method
+            td["reason"] = routing_result.reason
+            td["matched_keywords"] = routing_result.matched_keywords
 
-        # Retrieve context and apply knowledge decay
+        # Retrieve context
         _report(on_progress, 15, "Searching knowledge base...")
-        context = self._retrieve(query, route, top_k, on_progress=on_progress)
+        with trace.step("semantic_search") as td:
+            context = self._retrieve(query, route, top_k, on_progress=on_progress, trace=trace)
+            td["hit_count"] = len(context.chunks)
+            td["note_count"] = len(context.note_refs)
+            td["top_scores"] = [round(c.score, 4) for c in context.chunks[:5]]
+
+        # Score results
         _report(on_progress, 45, "Scoring results...")
-        try:
-            context = apply_decay_to_context(context)
-        except Exception as e:
-            logger.warning("Decay scoring failed, using raw scores: %s", e)
-        try:
-            context = apply_credibility_to_context(context)
-        except Exception as e:
-            logger.warning("Credibility scoring failed, using current scores: %s", e)
+        with trace.step("decay_scoring") as td:
+            try:
+                context, decay_mults = apply_decay_to_context(context)
+                td["multipliers"] = {k: round(v, 4) for k, v in decay_mults.items()}
+                td["notes_decayed"] = sum(1 for v in decay_mults.values() if v < 1.0)
+            except Exception as e:
+                logger.warning("Decay scoring failed, using raw scores: %s", e)
+                td["error"] = str(e)
+
+        with trace.step("credibility_scoring") as td:
+            try:
+                context, cred_mults = apply_credibility_to_context(context)
+                td["multipliers"] = {k: round(v, 4) for k, v in cred_mults.items()}
+            except Exception as e:
+                logger.warning("Credibility scoring failed, using current scores: %s", e)
+                td["error"] = str(e)
 
         # Compose answer
         _report(on_progress, 60, "Composing answer...")
-        if self._composer:
-            composed = self._composer.compose(query=query, context=context)
-        else:
-            composed = _fallback_compose(query, context)
+        with trace.step("composition") as td:
+            if self._composer:
+                composed = self._composer.compose(query=query, context=context)
+            else:
+                composed = _fallback_compose(query, context)
+            td["chunk_count"] = len(context.chunks)
+            td["context_chars"] = sum(len(c.text) for c in context.chunks)
 
         _report(on_progress, 90, "Finalizing...")
         latency_ms = int((time.time() - start) * 1000)
@@ -127,6 +155,7 @@ class QueryService:
                 for c in context.chunks
             ],
             conflicts=composed.get("conflicts", []),
+            trace_steps=trace.to_list(),
             latency_ms=latency_ms,
         )
 
@@ -139,6 +168,7 @@ class QueryService:
         route: RetrievalMode,
         top_k: int,
         on_progress: Callable[[int, str], None] | None = None,
+        trace: QueryTrace | None = None,
     ) -> RetrievalContext:
         if route == RetrievalMode.SEMANTIC:
             return self._search_with_fallback(query, top_k)
@@ -147,9 +177,18 @@ class QueryService:
             if self._graph_expander:
                 _report(on_progress, 35, "Expanding with graph...")
                 try:
-                    return self._graph_expander.expand(query, seed)
+                    expansion = self._graph_expander.expand(query, seed)
+                    if trace:
+                        with trace.step("graph_expansion") as td:
+                            td["seed_entities"] = expansion.entities_found
+                            td["related_chunk_count"] = expansion.related_chunk_count
+                            td["related_note_ids"] = expansion.related_note_ids
+                    return expansion.context
                 except Exception as e:
                     logger.warning("Graph expansion failed, returning seed context: %s", e)
+                    if trace:
+                        with trace.step("graph_expansion") as td:
+                            td["error"] = str(e)
             return seed
         else:
             # Fallback to semantic for unimplemented modes
@@ -181,6 +220,7 @@ class QueryService:
                 supporting_notes=response.supporting_notes,
                 provenance=response.provenance,
                 conflicts=response.conflicts,
+                trace_steps=response.trace_steps,
             )
             response.query_id = str(log.query_id)
             note_ids = [n["note_id"] for n in response.supporting_notes]

@@ -9,8 +9,8 @@ from apps.jobs.models import QueryLog
 logger = logging.getLogger("apps.api")
 
 
-def _serialize_query_log(log):
-    return {
+def _serialize_query_log(log, *, include_trace: bool = False):
+    data = {
         "query_id": str(log.query_id),
         "query_text": log.query_text,
         "retrieval_mode": log.retrieval_mode,
@@ -24,6 +24,9 @@ def _serialize_query_log(log):
         "top_k": log.top_k,
         "created_at": log.created_at.isoformat(),
     }
+    if include_trace:
+        data["trace_steps"] = log.trace_steps or []
+    return data
 
 
 class QueryResultListView(APIView):
@@ -45,7 +48,7 @@ class QueryResultDetailView(APIView):
                 {"error": f"Query result {query_id} not found"},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        return Response(_serialize_query_log(log))
+        return Response(_serialize_query_log(log, include_trace=True))
 
     def put(self, request, query_id):
         try:

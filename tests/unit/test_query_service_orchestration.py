@@ -3,6 +3,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from apps.retrieval.modes import RetrievalMode
+from apps.retrieval.services.graph_expand import ExpansionResult
+from apps.retrieval.services.planner import RoutingResult
 from apps.retrieval.services.query_service import QueryService, _fallback_compose
 from apps.retrieval.services.semantic import NoteReference, RetrievalContext
 from apps.vector.services.search import SearchResult
@@ -25,7 +27,7 @@ def _make_context(chunks=None, note_refs=None):
 
 def test_auto_mode_uses_planner():
     planner = MagicMock()
-    planner.choose.return_value = RetrievalMode.SEMANTIC
+    planner.choose.return_value = RoutingResult(mode=RetrievalMode.SEMANTIC)
     retriever = MagicMock()
     retriever.search.return_value = _make_context()
 
@@ -48,12 +50,12 @@ def test_explicit_mode_bypasses_planner():
 
 def test_semantic_plus_graph_calls_expander():
     planner = MagicMock()
-    planner.choose.return_value = RetrievalMode.SEMANTIC_PLUS_GRAPH
+    planner.choose.return_value = RoutingResult(mode=RetrievalMode.SEMANTIC_PLUS_GRAPH)
     retriever = MagicMock()
     seed = _make_context()
     retriever.search.return_value = seed
     expander = MagicMock()
-    expander.expand.return_value = seed
+    expander.expand.return_value = ExpansionResult(context=seed)
 
     svc = QueryService(
         planner=planner, fallback_retriever=retriever, graph_expander=expander,
@@ -65,7 +67,7 @@ def test_semantic_plus_graph_calls_expander():
 
 def test_graph_expand_failure_returns_seed():
     planner = MagicMock()
-    planner.choose.return_value = RetrievalMode.SEMANTIC_PLUS_GRAPH
+    planner.choose.return_value = RoutingResult(mode=RetrievalMode.SEMANTIC_PLUS_GRAPH)
     retriever = MagicMock()
     retriever.search.return_value = _make_context()
     expander = MagicMock()

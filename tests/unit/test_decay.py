@@ -142,8 +142,9 @@ def test_apply_disabled(settings):
     settings.KB_CONFIG = {**settings.KB_CONFIG, "decay_enabled": False}
     reset_kb_config()
     ctx = _make_context([("n1", 0.9)])
-    result = apply_decay_to_context(ctx)
+    result, mults = apply_decay_to_context(ctx)
     assert result.chunks[0].score == 0.9
+    assert mults == {}
 
 
 @pytest.mark.django_db
@@ -168,10 +169,12 @@ def test_apply_modifies_scores(settings, kb_config_override):
     )
 
     ctx = _make_context([("old-note", 0.9)])
-    result = apply_decay_to_context(ctx)
+    result, mults = apply_decay_to_context(ctx)
 
     assert result.chunks[0].score < 0.9
     assert result.chunks[0].score > 0.0
+    assert "old-note" in mults
+    assert mults["old-note"] < 1.0
 
 
 @pytest.mark.django_db
@@ -181,7 +184,7 @@ def test_missing_metadata_fallback(settings):
     reset_kb_config()
 
     ctx = _make_context([("nonexistent-note", 0.8)])
-    result = apply_decay_to_context(ctx)
+    result, mults = apply_decay_to_context(ctx)
     assert result.chunks[0].score == 0.8
 
 
@@ -219,7 +222,7 @@ def test_note_refs_resorted(settings, kb_config_override):
 
     # Old note has higher raw score
     ctx = _make_context([("old", 0.95), ("new", 0.80)])
-    result = apply_decay_to_context(ctx)
+    result, mults = apply_decay_to_context(ctx)
 
     # After decay, new note should rank first
     assert result.note_refs[0].note_id == "new"

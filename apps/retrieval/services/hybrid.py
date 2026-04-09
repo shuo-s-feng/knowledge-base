@@ -14,6 +14,6 @@ class HybridRetriever:
     def search(self, query: str, top_k: int = 8) -> RetrievalContext:
         """Run semantic search then expand with graph."""
         seed = self._semantic.search(query, top_k=top_k)
-        expanded = self._graph_expander.expand(query, seed)
-        expanded.mode = RetrievalMode.HYBRID
-        return expanded
+        result = self._graph_expander.expand(query, seed)
+        result.context.mode = RetrievalMode.HYBRID
+        return result.context
