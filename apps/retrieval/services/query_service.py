@@ -118,14 +118,18 @@ class QueryService:
         _report(on_progress, 90, "Finalizing...")
         latency_ms = int((time.time() - start) * 1000)
 
-        # Build supporting notes with scoring metadata
+        # Build supporting notes with scoring metadata, filtering out
+        # notes that no longer exist in the database (e.g. deleted notes
+        # whose chunks remain in Qdrant).
         note_ids_list = [ref.note_id for ref in context.note_refs]
         note_scoring = {}
+        db_lookup_ok = False
         try:
             from apps.notes.models import NoteFile
 
             for n in NoteFile.objects.filter(note_id__in=note_ids_list):
                 note_scoring[n.note_id] = note_scoring_fields(n)
+            db_lookup_ok = True
         except Exception:
             pass
 
@@ -149,6 +153,7 @@ class QueryService:
             supporting_notes=[
                 {"note_id": ref.note_id, "title": ref.title, **note_scoring.get(ref.note_id, {})}
                 for ref in context.note_refs
+                if not db_lookup_ok or ref.note_id in note_scoring
             ],
             provenance=[
                 {"note_id": c.note_id, "chunk_id": c.chunk_id}
