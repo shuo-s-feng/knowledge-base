@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.graph.services.neo4j_client import Neo4jAdapter
+from apps.notes.models import Article, ArticleNote
 
 logger = logging.getLogger("apps.api")
 
@@ -44,6 +45,14 @@ class GraphDataView(APIView):
         try:
             nodes = adapter.run_cypher(NODES_QUERY)
             links = adapter.run_cypher(LINKS_QUERY)
+
+            # Add article nodes from Django ORM
+            for article in Article.objects.values_list("article_id", "title"):
+                nodes.append({"id": article[0], "label": article[1] or "Untitled", "type": "article"})
+
+            # Add article-note links from the M2M table
+            for an in ArticleNote.objects.values_list("article_id", "note_id"):
+                links.append({"source": an[0], "target": an[1], "type": "HAS_NOTE"})
 
             node_ids = {n["id"] for n in nodes}
             valid_links = [
