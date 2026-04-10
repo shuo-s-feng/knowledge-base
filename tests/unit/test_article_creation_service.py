@@ -22,7 +22,7 @@ _SAMPLE_TEXT = "GraphRAG combines graph-based retrieval with semantic search for
 def test_create_article_creates_note_record(kb_config_override):
     with (
         patch(_PATCH_VECTORS),
-        patch(_PATCH_GRAPH),
+        patch(_PATCH_GRAPH, return_value=[]),
         patch(_PATCH_LLM, return_value=None),
     ):
         result = create_article_from_text(text=_SAMPLE_TEXT, title="Test Article")
@@ -45,7 +45,7 @@ def test_create_article_creates_note_record(kb_config_override):
 def test_create_article_creates_chunk_records(kb_config_override):
     with (
         patch(_PATCH_VECTORS),
-        patch(_PATCH_GRAPH),
+        patch(_PATCH_GRAPH, return_value=[]),
         patch(_PATCH_LLM, return_value=None),
     ):
         result = create_article_from_text(text=_SAMPLE_TEXT, title="Chunk Test")
@@ -62,7 +62,7 @@ def test_create_article_creates_chunk_records(kb_config_override):
 def test_create_article_returns_note_ids(kb_config_override):
     with (
         patch(_PATCH_VECTORS),
-        patch(_PATCH_GRAPH),
+        patch(_PATCH_GRAPH, return_value=[]),
         patch(_PATCH_LLM, return_value=None),
     ):
         result = create_article_from_text(text=_SAMPLE_TEXT, title="ID Test")
@@ -87,7 +87,7 @@ def test_create_article_job_lifecycle(kb_config_override):
 
     with (
         patch(_PATCH_VECTORS),
-        patch(_PATCH_GRAPH),
+        patch(_PATCH_GRAPH, return_value=[]),
         patch(_PATCH_LLM, return_value=None),
     ):
         run_job(str(job.job_id))
@@ -110,7 +110,7 @@ def test_legacy_ingest_raw_job_type_still_dispatches(kb_config_override):
 
     with (
         patch(_PATCH_VECTORS),
-        patch(_PATCH_GRAPH),
+        patch(_PATCH_GRAPH, return_value=[]),
         patch(_PATCH_LLM, return_value=None),
     ):
         run_job(str(job.job_id))
@@ -144,7 +144,7 @@ def test_job_marks_failed(kb_config_override):
 def test_duplicate_article_creation_returns_existing_and_skips_new_writes(kb_config_override):
     with (
         patch(_PATCH_VECTORS) as mock_vectors,
-        patch(_PATCH_GRAPH) as mock_graph,
+        patch(_PATCH_GRAPH, return_value=[]) as mock_graph,
         patch(_PATCH_LLM, return_value=None),
     ):
         first = create_article_from_text(text=_SAMPLE_TEXT, title="Deduped Article")
@@ -183,7 +183,7 @@ def test_reuses_canonical_note_across_different_articles(kb_config_override):
     ]
     with (
         patch(_PATCH_VECTORS),
-        patch(_PATCH_GRAPH),
+        patch(_PATCH_GRAPH, return_value=[]),
         patch(_PATCH_LLM, return_value=None),
         patch(
             "apps.notes.services.article_creation.split_into_atomic_notes",

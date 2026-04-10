@@ -225,5 +225,21 @@ async def kb_delete_article(article_id: str) -> str:
         return r.text
 
 
+@mcp.tool()
+async def kb_article_graph(article_id: str) -> str:
+    """Get the knowledge-graph subgraph for a specific article.
+
+    Returns nodes (notes, entities, topics) and their relationships
+    that were built during article ingestion.
+
+    Args:
+        article_id: The article identifier (e.g. article_01KM...).
+    """
+    async with httpx.AsyncClient(base_url=DJANGO_BASE, timeout=30) as c:
+        r = await c.get(f"/articles/{article_id}/graph")
+        r.raise_for_status()
+        return r.text
+
+
 if __name__ == "__main__":
     mcp.run()

@@ -26,6 +26,7 @@ from apps.notes.services.indexing import (
     index_note_vectors,
     link_note_to_article_source,
 )
+from apps.retrieval.services.trace import QueryTrace
 from apps.notes.services.image_extraction import extract_and_localize_images
 from apps.notes.services.normalize import normalize_text
 
@@ -118,6 +119,7 @@ def create_article_from_text(
     note_ids: list[str] = []
     created_note_ids: list[str] = []
     reused_note_ids: list[str] = []
+    per_note_traces: list[dict] = []
 
     total_notes = len(prepared_drafts)
     for i, draft in enumerate(prepared_drafts):
@@ -129,7 +131,7 @@ def create_article_from_text(
             if note_record is not None:
                 link_article_note(article, note_record)
             else:
-                note_record = _create_note_from_draft(
+                note_record, graph_steps = _create_note_from_draft(
                     draft=draft,
                     article=article,
                     normalized=normalized,
@@ -138,6 +140,11 @@ def create_article_from_text(
                     config=config,
                 )
                 _append_unique(created_note_ids, note_record.note_id)
+                if graph_steps:
+                    per_note_traces.append({
+                        "note_id": note_record.note_id,
+                        "steps": graph_steps,
+                    })
 
         if note_record.note_id not in created_note_ids:
             _append_unique(reused_note_ids, note_record.note_id)
@@ -146,12 +153,14 @@ def create_article_from_text(
         _append_unique(note_ids, note_record.note_id)
 
     _report(on_progress, 95, "Finalizing")
+    graph_trace = _aggregate_graph_trace(per_note_traces) if per_note_traces else None
     return build_ingest_result(
         article_id=article.article_id,
         note_ids=note_ids,
         created_note_ids=created_note_ids,
         reused_note_ids=reused_note_ids,
         deduplicated=article_reused or bool(reused_note_ids),
+        graph_trace=graph_trace,
     )
 
 
@@ -162,7 +171,8 @@ def _create_note_from_draft(
     source_type: str,
     source_uri: str,
     config=None,
-) -> NoteFile:
+) -> tuple[NoteFile, list[dict]]:
+    """Create a note, index it, and return ``(note_record, graph_trace_steps)``."""
     if config is None:
         config = get_kb_config()
 
@@ -206,13 +216,15 @@ def _create_note_from_draft(
         )
 
     index_note_vectors(note_id, note_record, chunks, config)
-    index_note_graph(note_id, note_record, chunks, config)
+
+    trace = QueryTrace()
+    graph_steps = index_note_graph(note_id, note_record, chunks, config, trace=trace)
 
     note_record.indexed_at = timezone.now()
     note_record.save()
 
     logger.info("Created note %s: %s (%d chunks)", note_id, draft.title, len(chunks))
-    return note_record
+    return note_record, graph_steps
 
 
 def _prepare_note_drafts(
@@ -267,3 +279,53 @@ def _ensure_existing_note_ready(note_record: NoteFile, article: Article, config)
 def _append_unique(values: list[str], value: str) -> None:
     if value not in values:
         values.append(value)
+
+
+def _aggregate_graph_trace(per_note_traces: list[dict]) -> dict:
+    """Aggregate per-note graph trace steps into an article-level summary."""
+    all_entities: list[dict] = []
+    all_topics: set[str] = set()
+    seen_entity_keys: set[str] = set()
+    total_chunks = 0
+    total_entities = 0
+    total_relations = 0
+    total_topics = 0
+    total_sources = 0
+    total_graph_ms = 0
+
+    for note_trace in per_note_traces:
+        for step in note_trace.get("steps", []):
+            total_graph_ms += step.get("duration_ms", 0)
+            step_name = step.get("step", "")
+            data = step.get("data", {})
+
+            if step_name == "graph_upsert_chunks":
+                total_chunks += data.get("chunk_count", 0)
+            elif step_name == "graph_link_sources":
+                total_sources += data.get("source_count", 0)
+            elif step_name == "graph_entity_extraction":
+                total_entities += data.get("entity_count", 0)
+                total_relations += data.get("relation_count", 0)
+                total_topics += data.get("topic_count", 0)
+                for ent in data.get("entities", []):
+                    key = f"{ent.get('name', '')}::{ent.get('type', '')}"
+                    if key not in seen_entity_keys:
+                        seen_entity_keys.add(key)
+                        all_entities.append(ent)
+                for topic in data.get("topics", []):
+                    all_topics.add(topic)
+
+    return {
+        "summary": {
+            "notes_indexed": len(per_note_traces),
+            "chunks_indexed": total_chunks,
+            "entities_extracted": total_entities,
+            "relations_created": total_relations,
+            "topics_linked": total_topics,
+            "sources_linked": total_sources,
+            "total_graph_ms": total_graph_ms,
+        },
+        "entities": all_entities,
+        "topics": sorted(all_topics),
+        "per_note": per_note_traces,
+    }

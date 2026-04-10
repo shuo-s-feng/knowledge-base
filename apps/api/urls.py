@@ -1,7 +1,7 @@
 from django.urls import path
 
 from apps.api.views.admin_views import JobStatusView, ReindexView
-from apps.api.views.graph import GraphDataView
+from apps.api.views.graph import ArticleSubgraphView, GraphDataView
 from apps.api.views.logs import LogsView
 from apps.api.views.articles import ArticleActiveJobView, ArticleDetailView, ArticleListView
 from apps.api.views.images import ImageServeView, ImageUploadView
@@ -14,6 +14,7 @@ urlpatterns = [
     path("articles", ArticleListView.as_view(), name="article-list"),
     path("articles/<str:article_id>", ArticleDetailView.as_view(), name="article-detail"),
     path("articles/<str:article_id>/active-job", ArticleActiveJobView.as_view(), name="article-active-job"),
+    path("articles/<str:article_id>/graph", ArticleSubgraphView.as_view(), name="article-graph"),
     path("notes", NoteListView.as_view(), name="notes-list"),
     path("notes/<str:note_id>", NoteDetailView.as_view(), name="note-detail"),
     path("jobs/<uuid:job_id>", JobStatusView.as_view(), name="job-status"),

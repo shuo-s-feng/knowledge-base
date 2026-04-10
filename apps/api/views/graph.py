@@ -66,3 +66,73 @@ class GraphDataView(APIView):
             return Response({"error": str(e)}, status=500)
         finally:
             adapter.close()
+
+
+# -- Cypher queries scoped to a single article's subgraph -------------------
+
+ARTICLE_SUBGRAPH_NODES_QUERY = """
+MATCH (n:Note)-[:FROM_SOURCE]->(s:Source {source_id: $article_id})
+RETURN n.note_id AS id, n.title AS label, 'note' AS type
+UNION ALL
+MATCH (n:Note)-[:FROM_SOURCE]->(s:Source {source_id: $article_id})
+MATCH (n)-[:HAS_CHUNK]->(:Chunk)-[:MENTIONS]->(e:Entity)
+RETURN DISTINCT e.entity_id AS id, e.name AS label, 'entity' AS type
+UNION ALL
+MATCH (n:Note)-[:FROM_SOURCE]->(s:Source {source_id: $article_id})
+MATCH (n)-[:ABOUT]->(t:Topic)
+RETURN DISTINCT t.name AS id, t.name AS label, 'topic' AS type
+"""
+
+ARTICLE_SUBGRAPH_LINKS_QUERY = """
+MATCH (n:Note)-[:FROM_SOURCE]->(s:Source {source_id: $article_id})
+MATCH (n)-[:HAS_CHUNK]->(:Chunk)-[:MENTIONS]->(e:Entity)
+RETURN DISTINCT n.note_id AS source, e.entity_id AS target, 'MENTIONS' AS type
+UNION ALL
+MATCH (n:Note)-[:FROM_SOURCE]->(s:Source {source_id: $article_id})
+MATCH (n)-[:ABOUT]->(t:Topic)
+RETURN DISTINCT n.note_id AS source, t.name AS target, 'ABOUT' AS type
+UNION ALL
+MATCH (n:Note)-[:FROM_SOURCE]->(s:Source {source_id: $article_id})
+MATCH (n)-[:HAS_CHUNK]->(:Chunk)-[:MENTIONS]->(e1:Entity)-[r:RELATED_TO|PART_OF|DEPENDS_ON]->(e2:Entity)
+RETURN DISTINCT e1.entity_id AS source, e2.entity_id AS target, type(r) AS type
+"""
+
+
+class ArticleSubgraphView(APIView):
+    """GET /api/articles/<article_id>/graph — Return the knowledge-graph subgraph for one article."""
+
+    def get(self, request, article_id: str):
+        try:
+            article = Article.objects.get(pk=article_id)
+        except Article.DoesNotExist:
+            return Response({"error": "Article not found"}, status=404)
+
+        adapter = Neo4jAdapter()
+        try:
+            params = {"article_id": article_id}
+            nodes = adapter.run_cypher(ARTICLE_SUBGRAPH_NODES_QUERY, params)
+            links = adapter.run_cypher(ARTICLE_SUBGRAPH_LINKS_QUERY, params)
+
+            # Add the article node itself
+            nodes.append({
+                "id": article.article_id,
+                "label": article.title or "Untitled",
+                "type": "article",
+            })
+
+            # Add article-note HAS_NOTE links from the M2M table
+            for note_id in ArticleNote.objects.filter(article_id=article_id).values_list("note_id", flat=True):
+                links.append({"source": article_id, "target": note_id, "type": "HAS_NOTE"})
+
+            node_ids = {n["id"] for n in nodes}
+            valid_links = [
+                link for link in links
+                if link["source"] in node_ids and link["target"] in node_ids
+            ]
+
+            return Response({"nodes": nodes, "links": valid_links})
+        except Exception as e:
+            logger.error("Failed to fetch article subgraph: %s", e, exc_info=True)
+            return Response({"error": str(e)}, status=500)
+        finally:
+            adapter.close()

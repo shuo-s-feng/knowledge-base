@@ -72,8 +72,9 @@ def build_ingest_result(
     reused_note_ids: list[str] | None = None,
     deduplicated: bool = False,
     conflict: dict | None = None,
+    graph_trace: dict | None = None,
 ) -> dict:
-    return {
+    result = {
         "article_id": article_id,
         "note_ids": note_ids,
         "created_note_ids": created_note_ids or [],
@@ -81,6 +82,9 @@ def build_ingest_result(
         "deduplicated": deduplicated,
         "conflict": conflict,
     }
+    if graph_trace is not None:
+        result["graph_trace"] = graph_trace
+    return result
 
 
 def normalized_article_lookup(
