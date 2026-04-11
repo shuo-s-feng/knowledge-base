@@ -132,10 +132,15 @@ LOGGING = {
             "class": "logging.StreamHandler",
             "formatter": "verbose",
         },
+        "ring_buffer": {
+            "class": "apps.core.log_buffer.RingBufferHandler",
+            "level": "DEBUG",
+            "formatter": "verbose",
+        },
     },
     "loggers": {
         "apps": {
-            "handlers": ["console"],
+            "handlers": ["console", "ring_buffer"],
             "level": "DEBUG" if DEBUG else "INFO",
             "propagate": False,
         },

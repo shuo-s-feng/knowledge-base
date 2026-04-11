@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import atexit
 import logging
 import threading
 
@@ -13,6 +14,25 @@ logger = logging.getLogger("apps.jobs")
 
 ARTICLE_MUTATION_JOB_TYPES = ("update_article", "delete_article")
 ACTIVE_JOB_STATUSES = ("queued", "running")
+
+_active_threads_lock = threading.Lock()
+_active_threads: set[threading.Thread] = set()
+
+
+def wait_for_jobs(timeout: float | None = 300) -> None:
+    """Wait for all active background job threads to finish."""
+    with _active_threads_lock:
+        threads = list(_active_threads)
+    if not threads:
+        return
+    logger.info("Waiting for %d background job(s) to finish...", len(threads))
+    for t in threads:
+        t.join(timeout=timeout)
+        if t.is_alive():
+            logger.warning("Job thread %s did not finish within timeout", t.name)
+
+
+atexit.register(wait_for_jobs)
 
 
 def create_completed_job(*, job_type: str, payload: dict, result: dict) -> IngestionJob:
@@ -28,11 +48,15 @@ def create_completed_job(*, job_type: str, payload: dict, result: dict) -> Inges
 
 
 def start_job_in_background(job_id: str) -> None:
-    threading.Thread(
+    t = threading.Thread(
         target=_run_job_in_background,
         args=(job_id,),
-        daemon=True,
-    ).start()
+        daemon=False,
+        name=f"job-{job_id}",
+    )
+    with _active_threads_lock:
+        _active_threads.add(t)
+    t.start()
 
 
 def run_job(job_id: str) -> dict:
@@ -126,3 +150,5 @@ def _run_job_in_background(job_id: str) -> None:
         logger.exception("Background job failed for job %s", job_id)
     finally:
         close_old_connections()
+        with _active_threads_lock:
+            _active_threads.discard(threading.current_thread())
