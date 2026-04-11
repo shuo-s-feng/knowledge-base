@@ -105,6 +105,9 @@ class QueryService:
                 logger.warning("Credibility scoring failed, using current scores: %s", e)
                 td["error"] = str(e)
 
+        # Load full note bodies for composition
+        _enrich_note_bodies(context)
+
         # Compose answer
         _report(on_progress, 60, "Composing answer...")
         with trace.step("composition") as td:
@@ -235,21 +238,54 @@ class QueryService:
             logger.warning("Failed to log query: %s", e)
 
 
+def _enrich_note_bodies(context: RetrievalContext) -> None:
+    """Load full note bodies from filesystem into context.note_bodies."""
+    from pathlib import Path
+
+    from apps.notes.models import NoteFile
+    from apps.notes.services.filesystem import load_note
+
+    note_ids = [ref.note_id for ref in context.note_refs]
+    if not note_ids:
+        return
+    try:
+        for note in NoteFile.objects.filter(note_id__in=note_ids):
+            try:
+                path = Path(note.path)
+                if path.exists():
+                    _, body = load_note(path)
+                    context.note_bodies[note.note_id] = body
+            except Exception as e:
+                logger.warning("Failed to load note body for %s: %s", note.note_id, e)
+    except Exception as e:
+        logger.warning("Failed to enrich note bodies: %s", e)
+
+
 def _fallback_compose(query: str, context: RetrievalContext) -> dict:
-    """Simple composition without LLM — just concatenate retrieved chunks."""
+    """Simple composition without LLM — just concatenate retrieved notes."""
     if not context.chunks:
         return {
             "summary": "No relevant information found.",
-            "answer": "No relevant chunks were retrieved for this query.",
+            "answer": "No relevant notes were retrieved for this query.",
             "conflicts": [],
         }
 
     parts = []
-    for chunk in context.chunks:
-        ref = f"[{chunk.note_id}:{chunk.chunk_id}]"
-        parts.append(f"{chunk.text}\n— {ref}")
+    seen_notes = set()
+    for ref in context.note_refs:
+        if ref.note_id in seen_notes:
+            continue
+        seen_notes.add(ref.note_id)
+
+        if ref.note_id in context.note_bodies:
+            body = context.note_bodies[ref.note_id]
+        else:
+            note_chunks = [c for c in context.chunks if c.note_id == ref.note_id]
+            body = "\n\n".join(c.text for c in note_chunks)
+
+        parts.append(f"{body}\n— [{ref.note_id}]")
 
     answer = "\n\n---\n\n".join(parts)
-    summary = f"Found {len(context.chunks)} relevant chunks from {len(context.note_refs)} notes."
+    summary = f"Found {len(context.note_refs)} relevant notes."
 
     return {"summary": summary, "answer": answer, "conflicts": []}

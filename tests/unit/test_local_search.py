@@ -3,7 +3,7 @@ import pytest
 from apps.notes.models import ChunkRecord, NoteFile
 from apps.retrieval.services.local_search import LocalKeywordRetriever
 from apps.retrieval.services.query_service import QueryService
-from apps.retrieval.services.semantic import RetrievalContext
+from apps.retrieval.services.semantic import NoteReference, RetrievalContext
 from apps.vector.services.search import SearchResult
 
 
@@ -79,7 +79,9 @@ def test_query_service_falls_back_when_primary_errors():
                         payload={"title": "Fallback"},
                     )
                 ],
-                note_refs=[],
+                note_refs=[
+                    NoteReference(note_id="note_demo_3", title="Fallback", path="/test", score=1.0),
+                ],
                 mode="semantic",
             )
 

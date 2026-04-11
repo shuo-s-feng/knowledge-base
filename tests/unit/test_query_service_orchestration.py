@@ -104,7 +104,7 @@ def test_without_composer_uses_fallback():
     response = svc.answer_query("test", mode="semantic")
 
     assert "chunk text" in response.answer
-    assert "[n1:n1_c0]" in response.answer
+    assert "[n1]" in response.answer
 
 
 @pytest.mark.django_db
@@ -127,8 +127,8 @@ def test_fallback_compose_no_chunks():
     assert result["summary"] == "No relevant information found."
 
 
-def test_fallback_compose_formats_chunks():
+def test_fallback_compose_formats_notes():
     ctx = _make_context()
     result = _fallback_compose("q", ctx)
-    assert "[n1:n1_c0]" in result["answer"]
-    assert "1 relevant chunks from 1 notes" in result["summary"]
+    assert "[n1]" in result["answer"]
+    assert "1 relevant notes" in result["summary"]

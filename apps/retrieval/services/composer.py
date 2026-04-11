@@ -59,11 +59,22 @@ class AnswerComposer:
 
     def _format_context(self, context: RetrievalContext) -> str:
         parts = []
-        for chunk in context.chunks:
-            ref = f"[{chunk.note_id}:{chunk.chunk_id}]"
-            title = chunk.payload.get("title", "")
-            header = f"### Source: {title} {ref}" if title else f"### Source: {ref}"
-            parts.append(f"{header}\n{chunk.text}")
+        seen_notes = set()
+        for ref in context.note_refs:
+            if ref.note_id in seen_notes:
+                continue
+            seen_notes.add(ref.note_id)
+
+            header = f"### Source: {ref.title} [{ref.note_id}]" if ref.title else f"### Source: [{ref.note_id}]"
+
+            if ref.note_id in context.note_bodies:
+                body = context.note_bodies[ref.note_id]
+            else:
+                # Fallback: concatenate chunk texts for this note
+                note_chunks = [c for c in context.chunks if c.note_id == ref.note_id]
+                body = "\n\n".join(c.text for c in note_chunks)
+
+            parts.append(f"{header}\n{body}")
 
         if context.entities:
             parts.append("\n### Related Entities")
@@ -84,12 +95,22 @@ class AnswerComposer:
 
     def _fallback_compose(self, context: RetrievalContext) -> dict:
         parts = []
-        for chunk in context.chunks:
-            ref = f"[{chunk.note_id}:{chunk.chunk_id}]"
-            parts.append(f"{chunk.text}\n— {ref}")
+        seen_notes = set()
+        for ref in context.note_refs:
+            if ref.note_id in seen_notes:
+                continue
+            seen_notes.add(ref.note_id)
+
+            if ref.note_id in context.note_bodies:
+                body = context.note_bodies[ref.note_id]
+            else:
+                note_chunks = [c for c in context.chunks if c.note_id == ref.note_id]
+                body = "\n\n".join(c.text for c in note_chunks)
+
+            parts.append(f"{body}\n— [{ref.note_id}]")
 
         return {
-            "summary": f"Found {len(context.chunks)} relevant chunks.",
+            "summary": f"Found {len(context.note_refs)} relevant notes.",
             "answer": "\n\n---\n\n".join(parts),
             "conflicts": [],
         }

@@ -25,6 +25,7 @@ class RetrievalContext:
     note_refs: list[NoteReference] = field(default_factory=list)
     entities: list[dict] = field(default_factory=list)
     images: list[dict] = field(default_factory=list)
+    note_bodies: dict[str, str] = field(default_factory=dict)
     mode: str = RetrievalMode.SEMANTIC
 
 
