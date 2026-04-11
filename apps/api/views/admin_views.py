@@ -10,6 +10,34 @@ from apps.jobs.models import IngestionJob
 logger = logging.getLogger("apps.api")
 
 
+class JobListView(APIView):
+    """GET /api/jobs — List all background jobs, most recent first."""
+
+    def get(self, request):
+        limit = int(request.query_params.get("limit", 50))
+        status_filter = request.query_params.get("status")
+
+        qs = IngestionJob.objects.all()
+        if status_filter:
+            qs = qs.filter(status=status_filter)
+        jobs = qs[:limit]
+
+        return Response([
+            {
+                "job_id": str(j.job_id),
+                "job_type": j.job_type,
+                "status": j.status,
+                "error": j.error,
+                "progress_pct": j.progress_pct,
+                "progress_step": j.progress_step,
+                "created_at": j.created_at.isoformat(),
+                "started_at": j.started_at.isoformat() if j.started_at else None,
+                "finished_at": j.finished_at.isoformat() if j.finished_at else None,
+            }
+            for j in jobs
+        ])
+
+
 class JobStatusView(APIView):
     """GET /api/jobs/{job_id} — Return background job status."""
 
