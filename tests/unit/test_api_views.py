@@ -42,17 +42,29 @@ def mock_query_service():
 
 
 @pytest.mark.django_db
-def test_query_view_200(api_client, mock_query_service):
+def test_query_view_202(api_client, mock_query_service):
+    with (
+        patch("apps.api.views.query.start_job_in_background"),
+    ):
+        resp = api_client.post("/api/query", {"query": "test"}, format="json")
+
+    assert resp.status_code == 202
+    data = resp.json()
+    assert "job_id" in data
+    assert data["status"] == "queued"
+
     with patch(
         "apps.retrieval.services.factory.build_query_service",
         return_value=mock_query_service,
     ):
-        resp = api_client.post("/api/query", {"query": "test"}, format="json")
+        run_job(data["job_id"])
 
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["mode_used"] == "semantic"
-    assert "answer" in data
+    job_resp = api_client.get(f"/api/jobs/{data['job_id']}")
+    assert job_resp.status_code == 200
+    job_data = job_resp.json()
+    assert job_data["status"] == "completed"
+    assert job_data["result"]["mode_used"] == "semantic"
+    assert "answer" in job_data["result"]
 
 
 def test_query_view_missing_query_400(api_client):
