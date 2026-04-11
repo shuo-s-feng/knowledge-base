@@ -7,7 +7,7 @@ from django.utils import timezone
 from apps.core.config import get_kb_config
 from apps.llm.services.factory import get_optional_llm_service
 from apps.notes.models import Article, ChunkRecord, NoteFile
-from apps.notes.services.atomic_splitter import split_into_atomic_notes
+from apps.notes.services.atomic_splitter import distill_drafts, split_into_atomic_notes
 from apps.notes.services.chunking import chunk_note
 from apps.notes.services.dedupe import (
     PreparedNoteDraft,
@@ -60,11 +60,21 @@ def create_article_from_text(
         title=title,
     )
     _report(on_progress, 10, "Splitting into notes...")
+    llm_service = get_optional_llm_service()
     drafts = split_into_atomic_notes(
         normalized["body"],
-        llm_service=get_optional_llm_service(),
+        llm_service=llm_service,
     )
-    _report(on_progress, 30, f"Split into {len(drafts)} notes")
+    _report(on_progress, 25, f"Split into {len(drafts)} notes")
+
+    if llm_service is not None:
+        def _distill_progress(current, total):
+            pct = 25 + int((current / max(total, 1)) * 8)
+            _report(on_progress, pct, f"Distilling note {current + 1}/{total}")
+
+        drafts = distill_drafts(drafts, llm_service, on_progress=_distill_progress)
+        _report(on_progress, 33, f"Distilled {len(drafts)} notes")
+
     prepared_drafts = _prepare_note_drafts(
         drafts,
         fallback_title=title or normalized["title"],

@@ -7,6 +7,7 @@ from pathlib import Path
 logger = logging.getLogger("apps.notes")
 
 _PROMPT_PATH = Path(__file__).resolve().parent.parent.parent / "llm" / "prompts" / "split_atomic_notes.md"
+_DISTILL_PROMPT_PATH = Path(__file__).resolve().parent.parent.parent / "llm" / "prompts" / "distill_atomic_note.md"
 
 
 @dataclass
@@ -109,6 +110,55 @@ def _boundaries_to_drafts(raw_notes: list[dict], lines: list[str]) -> list[NoteD
         ))
 
     return drafts
+
+
+def distill_note_draft(
+    draft: NoteDraft,
+    llm_service,
+) -> NoteDraft:
+    """Rewrite a single NoteDraft into a self-contained atomic note using the LLM.
+
+    If distillation fails, returns the original draft unchanged.
+    """
+    prompt_text = _DISTILL_PROMPT_PATH.read_text(encoding="utf-8")
+
+    user_content = f"**Title**: {draft.title}\n\n**Excerpt**:\n{draft.body}"
+
+    messages = [
+        {"role": "system", "content": prompt_text},
+        {"role": "user", "content": user_content},
+    ]
+
+    try:
+        result = llm_service.complete_json(messages)
+        new_title = result.get("title", draft.title) or draft.title
+        new_body = result.get("body", "")
+        if not new_body.strip():
+            logger.warning("Distillation returned empty body for '%s', using original", draft.title)
+            return draft
+        return NoteDraft(
+            title=new_title[:120],
+            body=new_body.strip(),
+            tags=draft.tags,
+            source_type=draft.source_type,
+        )
+    except Exception as e:
+        logger.warning("Distillation failed for '%s', using original: %s", draft.title, e)
+        return draft
+
+
+def distill_drafts(
+    drafts: list[NoteDraft],
+    llm_service,
+    on_progress=None,
+) -> list[NoteDraft]:
+    """Distill a list of NoteDrafts, reporting progress for each."""
+    distilled = []
+    for i, draft in enumerate(drafts):
+        if on_progress:
+            on_progress(i, len(drafts))
+        distilled.append(distill_note_draft(draft, llm_service))
+    return distilled
 
 
 def _single_fallback(text: str) -> NoteDraft:
