@@ -118,6 +118,8 @@ KB_CONFIG = {
 }
 
 # Logging
+(BASE_DIR / "logs").mkdir(exist_ok=True)
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
@@ -137,10 +139,18 @@ LOGGING = {
             "level": "DEBUG",
             "formatter": "verbose",
         },
+        "file": {
+            "class": "logging.handlers.TimedRotatingFileHandler",
+            "filename": str(BASE_DIR / "logs" / "app.log"),
+            "when": "midnight",
+            "backupCount": 30,
+            "formatter": "verbose",
+            "level": "INFO",
+        },
     },
     "loggers": {
         "apps": {
-            "handlers": ["console", "ring_buffer"],
+            "handlers": ["console", "ring_buffer", "file"],
             "level": "DEBUG" if DEBUG else "INFO",
             "propagate": False,
         },

@@ -15,6 +15,7 @@ env/
 # Django
 db.sqlite3
 *.log
+logs/
 
 # Environment
 .env
