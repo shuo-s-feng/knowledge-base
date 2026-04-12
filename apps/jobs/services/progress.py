@@ -17,6 +17,7 @@ def make_job_progress_callback(job_id: str) -> Callable[[int, str], None]:
     def _update(pct: int, step: str) -> None:
         from apps.jobs.models import IngestionJob
 
+        logger.info("[job %s] %d%% – %s", job_id[:8], pct, step)
         IngestionJob.objects.filter(pk=job_id).update(
             progress_pct=pct,
             progress_step=step,

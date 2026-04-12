@@ -68,6 +68,7 @@ def run_job(job_id: str) -> dict:
     job.progress_pct = 0
     job.progress_step = "Starting"
     job.save(update_fields=["status", "started_at", "error", "progress_pct", "progress_step"])
+    logger.info("Job %s (%s) started", job_id[:8], job.job_type)
 
     try:
         result = _dispatch_job(job)
@@ -99,6 +100,7 @@ def run_job(job_id: str) -> dict:
     job.progress_step = "Complete"
     job.finished_at = timezone.now()
     job.save(update_fields=["status", "result_json", "progress_pct", "progress_step", "finished_at"])
+    logger.info("Job %s (%s) completed", job_id[:8], job.job_type)
     return result
 
 
