@@ -27,6 +27,7 @@ from apps.notes.services.indexing import (
     link_note_to_article_source,
 )
 from apps.retrieval.services.trace import QueryTrace
+from apps.notes.services.content_extractor import extract_web_content
 from apps.notes.services.image_extraction import extract_and_localize_images
 from apps.notes.services.normalize import normalize_text
 
@@ -48,6 +49,11 @@ def create_article_from_text(
 ) -> dict:
     """Create or refresh an article and its canonical child notes."""
     config = get_kb_config()
+
+    # --- Web content extraction -----------------------------------
+    if source_type == "web" and source_uri:
+        _report(on_progress, 1, "Extracting web content")
+        text = extract_web_content(source_uri, raw_fallback=text)
 
     _report(on_progress, 3, "Extracting images")
     text = extract_and_localize_images(text, article_id=article_id)
