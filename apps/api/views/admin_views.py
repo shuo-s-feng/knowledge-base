@@ -16,10 +16,13 @@ class JobListView(APIView):
     def get(self, request):
         limit = int(request.query_params.get("limit", 50))
         status_filter = request.query_params.get("status")
+        job_type_filter = request.query_params.get("job_type")
 
         qs = IngestionJob.objects.all()
         if status_filter:
             qs = qs.filter(status=status_filter)
+        if job_type_filter:
+            qs = qs.filter(job_type__in=job_type_filter.split(","))
         jobs = qs[:limit]
 
         return Response([
@@ -28,6 +31,8 @@ class JobListView(APIView):
                 "job_type": j.job_type,
                 "status": j.status,
                 "error": j.error,
+                "payload": j.payload_json,
+                "result": j.result_json,
                 "progress_pct": j.progress_pct,
                 "progress_step": j.progress_step,
                 "created_at": j.created_at.isoformat(),
