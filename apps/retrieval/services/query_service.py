@@ -81,10 +81,14 @@ class QueryService:
         # Retrieve context
         _report(on_progress, 15, "Searching knowledge base...")
         with trace.step("semantic_search") as td:
-            context = self._retrieve(query, route, top_k, on_progress=on_progress, trace=trace)
+            context, search_meta = self._retrieve(query, route, top_k, on_progress=on_progress, trace=trace)
             td["hit_count"] = len(context.chunks)
             td["note_count"] = len(context.note_refs)
             td["top_scores"] = [round(c.score, 4) for c in context.chunks[:5]]
+            td["retriever_used"] = search_meta["retriever_used"]
+            td["semantic_available"] = search_meta["semantic_available"]
+            if search_meta.get("fallback_reason"):
+                td["fallback_reason"] = search_meta["fallback_reason"]
 
         # Score results
         _report(on_progress, 45, "Scoring results...")
@@ -112,9 +116,9 @@ class QueryService:
         _report(on_progress, 60, "Composing answer...")
         with trace.step("composition") as td:
             if self._composer:
-                composed = self._composer.compose(query=query, context=context)
+                composed = self._composer.compose(query=query, context=context, search_meta=search_meta)
             else:
-                composed = _fallback_compose(query, context)
+                composed = _fallback_compose(query, context, search_meta=search_meta)
             td["chunk_count"] = len(context.chunks)
             td["context_chars"] = sum(len(c.text) for c in context.chunks)
 
@@ -177,11 +181,11 @@ class QueryService:
         top_k: int,
         on_progress: Callable[[int, str], None] | None = None,
         trace: QueryTrace | None = None,
-    ) -> RetrievalContext:
+    ) -> tuple[RetrievalContext, dict]:
         if route == RetrievalMode.SEMANTIC:
             return self._search_with_fallback(query, top_k)
         elif route == RetrievalMode.SEMANTIC_PLUS_GRAPH:
-            seed = self._search_with_fallback(query, top_k)
+            seed, search_meta = self._search_with_fallback(query, top_k)
             if self._graph_expander:
                 _report(on_progress, 35, "Expanding with graph...")
                 try:
@@ -191,28 +195,38 @@ class QueryService:
                             td["seed_entities"] = expansion.entities_found
                             td["related_chunk_count"] = expansion.related_chunk_count
                             td["related_note_ids"] = expansion.related_note_ids
-                    return expansion.context
+                    return expansion.context, search_meta
                 except Exception as e:
                     logger.warning("Graph expansion failed, returning seed context: %s", e)
                     if trace:
                         with trace.step("graph_expansion") as td:
                             td["error"] = str(e)
-            return seed
+            return seed, search_meta
         else:
             # Fallback to semantic for unimplemented modes
             return self._search_with_fallback(query, top_k)
 
-    def _search_with_fallback(self, query: str, top_k: int) -> RetrievalContext:
+    def _search_with_fallback(self, query: str, top_k: int) -> tuple[RetrievalContext, dict]:
+        search_meta = {
+            "retriever_used": "none",
+            "semantic_available": self._semantic is not None,
+            "fallback_reason": None,
+        }
+
         if self._semantic is not None:
             try:
-                return self._semantic.search(query, top_k=top_k)
+                ctx = self._semantic.search(query, top_k=top_k)
+                search_meta["retriever_used"] = "semantic"
+                return ctx, search_meta
             except Exception as e:
                 logger.warning("Primary retrieval failed, using local fallback: %s", e)
+                search_meta["fallback_reason"] = str(e)
 
         if self._fallback is not None:
-            return self._fallback.search(query, top_k=top_k)
+            search_meta["retriever_used"] = "keyword_fallback"
+            return self._fallback.search(query, top_k=top_k), search_meta
 
-        return RetrievalContext(mode=RetrievalMode.SEMANTIC)
+        return RetrievalContext(mode=RetrievalMode.SEMANTIC), search_meta
 
     def _log_query(self, query: str, response: QueryResponse):
         try:
@@ -261,12 +275,31 @@ def _enrich_note_bodies(context: RetrievalContext) -> None:
         logger.warning("Failed to enrich note bodies: %s", e)
 
 
-def _fallback_compose(query: str, context: RetrievalContext) -> dict:
+def _empty_result_message(search_meta: dict | None = None) -> str:
+    """Build a descriptive message when no chunks are retrieved."""
+    if not search_meta:
+        return "No relevant chunks were retrieved for this query."
+    retriever = search_meta.get("retriever_used", "none")
+    if retriever == "keyword_fallback":
+        reason = search_meta.get("fallback_reason") or "Qdrant was not available"
+        return (
+            f"No results found. Semantic search was unavailable ({reason}); "
+            "fell back to keyword search, which has limited cross-lingual support."
+        )
+    if retriever == "semantic":
+        return (
+            "No results found via semantic search. "
+            "The vector collection may be empty — try re-indexing your notes."
+        )
+    return "No results found. No retrieval backend is available."
+
+
+def _fallback_compose(query: str, context: RetrievalContext, *, search_meta: dict | None = None) -> dict:
     """Simple composition without LLM — just concatenate retrieved notes."""
     if not context.chunks:
         return {
             "summary": "No relevant information found.",
-            "answer": "No relevant notes were retrieved for this query.",
+            "answer": _empty_result_message(search_meta),
             "conflicts": [],
         }
 

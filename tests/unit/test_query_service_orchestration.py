@@ -132,3 +132,79 @@ def test_fallback_compose_formats_notes():
     result = _fallback_compose("q", ctx)
     assert "[n1]" in result["answer"]
     assert "1 relevant notes" in result["summary"]
+
+
+# --- Diagnostics tests ---
+
+
+def _get_trace_step(response, step_name):
+    for step in response.trace_steps:
+        if step["step"] == step_name:
+            return step["data"]
+    return None
+
+
+def test_search_meta_semantic_success():
+    """When semantic retriever works, trace records retriever_used='semantic'."""
+    retriever = MagicMock()
+    retriever.search.return_value = _make_context()
+
+    svc = QueryService(semantic_retriever=retriever)
+    response = svc.answer_query("test", mode="semantic")
+
+    data = _get_trace_step(response, "semantic_search")
+    assert data["retriever_used"] == "semantic"
+    assert data["semantic_available"] is True
+    assert "fallback_reason" not in data
+
+
+def test_search_meta_fallback_on_error():
+    """When semantic raises, trace records keyword_fallback with reason."""
+    semantic = MagicMock()
+    semantic.search.side_effect = RuntimeError("connection refused")
+    fallback = MagicMock()
+    fallback.search.return_value = _make_context()
+
+    svc = QueryService(semantic_retriever=semantic, fallback_retriever=fallback)
+    response = svc.answer_query("test", mode="semantic")
+
+    data = _get_trace_step(response, "semantic_search")
+    assert data["retriever_used"] == "keyword_fallback"
+    assert data["semantic_available"] is True
+    assert "connection refused" in data["fallback_reason"]
+
+
+def test_search_meta_no_semantic():
+    """When semantic_retriever is None, trace records fallback with semantic_available=False."""
+    fallback = MagicMock()
+    fallback.search.return_value = _make_context()
+
+    svc = QueryService(semantic_retriever=None, fallback_retriever=fallback)
+    response = svc.answer_query("test", mode="semantic")
+
+    data = _get_trace_step(response, "semantic_search")
+    assert data["retriever_used"] == "keyword_fallback"
+    assert data["semantic_available"] is False
+
+
+def test_empty_result_message_keyword_fallback():
+    """When keyword fallback returns 0 results, answer explains why."""
+    fallback = MagicMock()
+    fallback.search.return_value = RetrievalContext(mode=RetrievalMode.SEMANTIC)
+
+    svc = QueryService(semantic_retriever=None, fallback_retriever=fallback)
+    response = svc.answer_query("test", mode="semantic")
+
+    assert "keyword search" in response.answer.lower()
+    assert "semantic search was unavailable" in response.answer.lower()
+
+
+def test_empty_result_message_semantic_empty():
+    """When semantic returns 0 results, answer suggests re-indexing."""
+    semantic = MagicMock()
+    semantic.search.return_value = RetrievalContext(mode=RetrievalMode.SEMANTIC)
+
+    svc = QueryService(semantic_retriever=semantic)
+    response = svc.answer_query("test", mode="semantic")
+
+    assert "re-indexing" in response.answer.lower()

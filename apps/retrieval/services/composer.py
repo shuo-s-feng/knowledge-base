@@ -18,15 +18,17 @@ class AnswerComposer:
     def __init__(self, llm_service):
         self._llm = llm_service
 
-    def compose(self, query: str, context: RetrievalContext) -> dict:
+    def compose(self, query: str, context: RetrievalContext, *, search_meta: dict | None = None) -> dict:
         """Compose an answer from retrieved chunks.
 
         Returns dict with keys: summary, answer, conflicts.
         """
         if not context.chunks:
+            from apps.retrieval.services.query_service import _empty_result_message
+
             return {
                 "summary": "No relevant information found.",
-                "answer": "No relevant chunks were retrieved for this query.",
+                "answer": _empty_result_message(search_meta),
                 "conflicts": [],
             }
 
