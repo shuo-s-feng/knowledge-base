@@ -9,9 +9,12 @@ from apps.api.serializers import CreateArticleSerializer
 from apps.jobs.models import IngestionJob
 from apps.jobs.services.job_runner import (
     create_completed_job,
+    fail_stale_job,
     find_active_article_mutation_job,
     start_job_in_background,
 )
+from django.db.models import Count
+
 from apps.notes.models import Article
 from apps.notes.services.article_snapshots import ensure_article_snapshot
 from apps.notes.services.dedupe import (
@@ -248,6 +251,9 @@ class ArticleActiveJobView(APIView):
         )
 
         if job is None:
+            return Response(status=status.HTTP_204_NO_CONTENT)
+
+        if fail_stale_job(job):
             return Response(status=status.HTTP_204_NO_CONTENT)
 
         return Response({

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+import datetime
 import logging
 import threading
 
@@ -14,6 +15,7 @@ logger = logging.getLogger("apps.jobs")
 
 ARTICLE_MUTATION_JOB_TYPES = ("update_article", "delete_article")
 ACTIVE_JOB_STATUSES = ("queued", "running")
+STALE_JOB_THRESHOLD = datetime.timedelta(hours=1)
 
 _active_threads_lock = threading.Lock()
 _active_threads: set[threading.Thread] = set()
@@ -104,8 +106,24 @@ def run_job(job_id: str) -> dict:
     return result
 
 
+def fail_stale_job(job: IngestionJob) -> bool:
+    """Mark a job as failed if it has been running/queued for too long.
+
+    Returns True if the job was stale and has been marked failed.
+    """
+    started = job.started_at or job.created_at
+    if timezone.now() - started < STALE_JOB_THRESHOLD:
+        return False
+    job.status = "failed"
+    job.error = "Job timed out (stale — no progress for over 1 hour)"
+    job.finished_at = timezone.now()
+    job.save(update_fields=["status", "error", "finished_at"])
+    logger.warning("Marked stale job %s (%s) as failed", str(job.job_id)[:8], job.job_type)
+    return True
+
+
 def find_active_article_mutation_job(article_id: str) -> IngestionJob | None:
-    return (
+    job = (
         IngestionJob.objects.filter(
             job_type__in=ARTICLE_MUTATION_JOB_TYPES,
             status__in=ACTIVE_JOB_STATUSES,
@@ -114,6 +132,9 @@ def find_active_article_mutation_job(article_id: str) -> IngestionJob | None:
         .order_by("-created_at")
         .first()
     )
+    if job is not None and fail_stale_job(job):
+        return None
+    return job
 
 
 def _dispatch_job(job: IngestionJob) -> dict:
